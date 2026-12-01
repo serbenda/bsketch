@@ -16,6 +16,15 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Templates: blank lines with spaces left by removing Catalan
+- **Phase / issue:** — (CI: editorconfig)
+- **What:** `js/templates.js` had five lines with only spaces where the Catalan texts were removed; deleted.
+- **Why:** the formatting check (editorconfig-checker) refuses trailing whitespace.
+- **Rejected:** nothing.
+- **Tested:** `npm test` 80 pass; no line ends in a space.
+- **Pending:** nothing.
+- **Files:** js/templates.js, docs/WORKLOG.md
+
 ## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
 - **Phase / issue:** P28, P29 (planned)
 - **What:** the CA dictionary, `ca` in `LANGS`, `LANG_CHOICES`, the language menu and the templates; tests updated
