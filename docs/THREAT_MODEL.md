@@ -3,7 +3,7 @@
 > What we protect, from whom, where the attacks come in and what stops them. `security-reviewer` checks each
 > change against it. A threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-11-17
+Last reviewed: 2026-11-21
 
 ## What we protect (assets)
 | Asset | Why it matters | Sensitive? |
@@ -46,5 +46,5 @@ Last reviewed: 2026-11-17
 | Agent misled by prompt injection | Agent sessions | Guard hook, sandbox, owner-only guardrails, git hooks | Template hook tests in CI |
 
 ## Out of scope
-- Signing the desktop executables (cost; see [RISKS.md](RISKS.md)).
+- Signing the desktop executables until P24 is done (see R-001 in [RISKS.md](RISKS.md)).
 - Protecting a drawing left in browser storage on a shared computer: the browser's own profile protection applies.

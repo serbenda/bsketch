@@ -9,12 +9,12 @@
 | S0 | Define | VISION written, stack decided (ADR), local environment running and verifiable (`docs/SETUP.md`) | ✅ |
 | S1 | Minimal core | Draw, select, move, resize, undo, open `.excalidraw`, save and export PNG/SVG, in the browser with no network | ✅ |
 | S2 | Everyday diagrams | Text inside shapes, attached arrows, rotation, groups, alignment, keyboard use, offline, portable file and desktop builds, with e2e walkthroughs in CI | ✅ |
-| S3 | Release | Site on GitHub Pages; tested by the owner on Chrome, Firefox, Safari, a phone, macOS and Windows; no High risks open; the repo on the template's guardrails | ⏳ |
+| S3 | Release | Site on GitHub Pages; tested by the owner on Chrome, Firefox, Safari, a phone, macOS and Windows; no High risks open; the repo on the template's guardrails | ⏳ (the device checklist is P19) |
 | S4 | 1.2.0: what only bsketch does | Text to diagram offline, quick flowcharts, animated arrows, Excalidraw export, lock, search, styles; released | ✅ |
 | S5 | 1.3.0: frames you can present | Frame clipping, presentation mode with a laser, arrows curved by hand; released | ✅ |
 | S6 | 1.4.0: everywhere it's used | Snowlog on the 1.3 engine with library and templates; the owner's device checklist green (or fixed); three more languages | ⏳ |
-| S7 | 1.5.0: presenting and sharing | Speaker notes and timer; PDF with a frame per page; elbow connectors that go around shapes | ⏳ |
-| S8 | 2.0.0: final | Signed apps; full security, accessibility and performance audits with no open findings; help inside the app; the `.sketch` format frozen with a compatibility promise | ⬜ |
+| S7 | 1.5.0: presenting and sharing | Speaker notes and timer; PDF with a frame per page; elbow connectors that go around shapes | ✅ |
+| S8 | 2.0.0: final | Signed apps; full security, accessibility and performance audits with no open findings; help inside the app; the `.sketch` format frozen with a compatibility promise | ⏳ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -62,7 +62,7 @@ would break that.
 |---|---|---|---|
 | P17 | [Snowlog on the 1.3 engine (frame clipping, presentation, bent arrows); its e2e driver starts Chrome like bsketch's](phases/P17-snowlog-engine-1-3.md) | Agent | ✅ |
 | P18 | [Library and templates in Snowlog, kept encrypted in the vault like any note](phases/P18-snowlog-library-templates.md) | Agent | ✅ |
-| P19 | The owner's checklist (P02) on Safari, Firefox, a real phone and the three desktop apps; every ❌ fixed in a 1.3.x | Owner, then agent | ⬜ |
+| P19 | The owner's checklist (P02) on Safari, Firefox, a real phone and the three desktop apps; every ❌ fixed in a 1.5.x | Owner, then agent | ⬜ |
 | P20 | [Catalan, French and Portuguese (the translation system is ready: strings and a test that nothing is left in English)](phases/P20-languages.md) | Agent | ✅ |
 
 ## S7 — 1.5.0: presenting and sharing
