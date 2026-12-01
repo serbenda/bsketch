@@ -16,6 +16,39 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Templates: blank lines with spaces left by removing Catalan
+- **Phase / issue:** — (CI: editorconfig)
+- **What:** `js/templates.js` had five lines with only spaces where the Catalan texts were removed; deleted.
+- **Why:** the formatting check (editorconfig-checker) refuses trailing whitespace.
+- **Rejected:** nothing.
+- **Tested:** `npm test` 80 pass; no line ends in a space.
+- **Pending:** nothing.
+- **Files:** js/templates.js, docs/WORKLOG.md
+
+## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
+- **Phase / issue:** P28, P29 (planned)
+- **What:** the CA dictionary, `ca` in `LANGS`, `LANG_CHOICES`, the language menu and the templates; tests updated
+  (a Catalan browser gets its next language); ROADMAP: P28 German and Italian, P29 Chinese and Japanese (replacing
+  the Galician and Basque plan); README.
+- **Why:** the owner chose the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and
+  Japanese. Each language costs every new string; Catalan, Galician and Basque aren't among them.
+- **Rejected:** keeping Catalan (the owner's call); Galician and Basque (their translations are kept aside, not
+  integrated, in case someone asks).
+- **Tested:** `npm test` 80 pass; the e2e language and help walkthroughs.
+- **Pending:** P28, P29.
+- **Files:** js/{i18n,prefs,templates}.js, index.html, tests/{scene.test.mjs,e2e/editor.e2e.mjs}, README.md,
+  CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
+## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
+- **Phase / issue:** P28 (planned)
+- **What:** the language menu shows Catalan as "Català / Valencià" (`index.html`); ROADMAP: P28, Galician and Basque.
+- **Why:** the owner wants every language of Spain; Valencian is the same language as Catalan, served by the same
+  dictionary (a browser in `ca-ES-valencia` already gets Catalan).
+- **Rejected:** a separate Valencian dictionary; removing Catalan.
+- **Tested:** `npm test`.
+- **Pending:** P28.
+- **Files:** index.html, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — AGENTS.md and CLAUDE.md up to date
 - **Phase / issue:** — (documentation audit)
 - **What:** CLAUDE.md: `.claude/launch.json` already defines the local server, and the template's "P03" example is
