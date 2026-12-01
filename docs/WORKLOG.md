@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Documentation up to date after an audit; Node 22 in `engines`
+- **Phase / issue:** — (documentation audit, both projects)
+- **What:** README (the site's address, downloads from releases, Snowlog as a way to use it, every shortcut of the
+  in-app help, PDF, the modules), STATE (S8, what waits for the owner), ROADMAP statuses, RISKS phases, THREAT_MODEL,
+  SETUP (portable file name, Tauri CLI from the lockfile, npm in Dependabot), ARCHITECTURE (formats, PDF, text to
+  diagram), SECURITY, CHANGELOG (`url`/`cookie`); `package.json` `engines` is now Node 22, as SETUP says (the tests
+  use the global `WebSocket`).
+- **Why:** the owner asked to check that both projects are documented and up to date.
+- **Rejected:** changing SETUP to Node 20 (the e2e walkthroughs need Node 22's global `WebSocket`).
+- **Tested:** `npm test` 80 pass.
+- **Pending:** AGENTS.md and CLAUDE.md (owner's files).
+- **Files:** README.md, SECURITY.md, CHANGELOG.md, package.json, docs (STATE, ROADMAP, RISKS, THREAT_MODEL, SETUP, ARCHITECTURE)
+
 ## 2026-11-26 — Pages: build and deploy in separate jobs
 - **Phase / issue:** —
 - **What:** `.github/workflows/pages.yml` has a `build` job (checkout, the site, the portable file, the Pages artifact)
