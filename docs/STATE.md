@@ -3,19 +3,20 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-11-21
+Last updated: 2026-12-01
 
 ## Where we are
 - **Mode:** full
-- **Current stage:** S3 — Release (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none ([P08](phases/P08-like-excalidraw.md) done on `development`)
-- **Environment:** GitHub Pages (published by the Pages workflow on `main`), the portable file, and desktop builds as CI artifacts
+- **Current stage:** S8 — 2.0.0 (see [ROADMAP](ROADMAP.md))
+- **Phase in progress:** [P25](phases/P25-audits.md) and [P27](phases/P27-format-freeze.md) (agent parts done, owner's parts open); [P24](phases/P24-signed-apps.md) waiting for the owner
+- **Environment:** https://bendi.dev/bsketch/ (GitHub Pages, published by the Pages workflow on `main`), the portable file, and the desktop builds attached to each release
 - **Working branch:** `development`
 
 ## Current work
 - S8 started: [P27](phases/P27-format-freeze.md)'s agent part done (format frozen and tested); [P26](phases/P26-in-app-help.md) done (help inside the app); [P25](phases/P25-audits.md)'s agent part done (security, fuzz, accessibility, performance; owner: screen reader and R-006). P24 needs the owner's Apple and Windows signing accounts; P19 is the owner's device checklist.
 
 ## Recently done
+- [P24](phases/P24-signed-apps.md): plan written, waiting for the owner's signing accounts (or a decision to ship unsigned).
 - [P25](phases/P25-audits.md) (agent part): 7 security findings fixed (1 High), R-006 recorded; axe-core clean; 10,000 elements within budget.
 - [P26](phases/P26-in-app-help.md): help inside the app.
 - [P27](phases/P27-format-freeze.md) (agent part): `docs/FORMAT.md`, a file from each release in the tests, `SUPPORT.md`, ADR 0007.
@@ -67,14 +68,16 @@ Last updated: 2026-11-21
 
 ## Next
 1. P19 (owner first): the device checklist on Safari, Firefox, a real phone and the desktop apps; fixes in 1.5.x.
-2. Then S8 (2.0: signing, audits, in-app help, format freeze) ([ROADMAP](ROADMAP.md)).
+2. Owner: P24 signing accounts (or an ADR to ship unsigned), the R-006 decision, P25's screen-reader check; then
+   v2.0.0 (P27).
 
 ## Blocked / awaiting decision
-- Nothing.
+- P24: the owner's signing accounts, or a decision to ship unsigned.
+- R-006: an own subdomain for bsketch (the owner).
 
 ## Open risks
 - R-001 unsigned executables, R-002 untested browsers and devices, R-003 AppImage's bundled WebKit,
-  R-004 Snowlog's copy drifting (mitigated). Details in [RISKS.md](RISKS.md).
+  R-004 Snowlog's copy drifting (mitigated), R-006 the origin shared with bendi.dev. Details in [RISKS.md](RISKS.md).
 
 ## How to run it
 See [SETUP.md](SETUP.md). To run and verify: see its *Daily use* and *Verify* sections.

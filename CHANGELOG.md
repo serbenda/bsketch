@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   freeze it (a hachure budget per drawing, elbow routing with a budget, at most 500 slides, libraries that share
   their pictures, linear-time text to diagram, files up to 100 MB); a drawing that stops the page isn't opened again
   on the next start; exported SVG stays well-formed whatever the text.
+- Desktop app: Rust dependencies updated for new advisories (`url`, `cookie`).
 
 ### Added
 - **Help inside the app** (☰ menu or **?**): a short guide and every keyboard shortcut, in each language, offline.

@@ -5,7 +5,7 @@
 **A hand-drawn whiteboard that never leaves your computer.**
 Sketch diagrams, flows and wireframes in the browser: no account, nothing to install, nothing sent anywhere.
 
-[**Open bsketch →**](https://serbenda.github.io/bsketch/)
+[**Open bsketch →**](https://bendi.dev/bsketch/)
 
 [![CI](https://github.com/serbenda/bsketch/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/serbenda/bsketch/actions/workflows/ci.yml)
 [![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey.svg)](LICENSE)
@@ -27,11 +27,11 @@ Sketch diagrams, flows and wireframes in the browser: no account, nothing to ins
 - **Fast to draw.** A hand-drawn look, text inside shapes, arrows that stick to them, and a shortcut for everything.
 
 ## Try it in a minute
-1. Open **[serbenda.github.io/bsketch](https://serbenda.github.io/bsketch/)**.
+1. Open **[bendi.dev/bsketch](https://bendi.dev/bsketch/)**.
 2. Press **R** and drag to draw a box. Double-click it and type.
 3. Press **R** again for a second box, then **A** and drag from one box to the other: the arrow sticks to both.
 4. Move a box: the arrow and the text follow it.
-5. Open the **☰ menu** (top left): **Save** keeps a `.sketch` file; **PNG** and **SVG** export it.
+5. Open the **☰ menu** (top left): **Save** keeps a `.sketch` file; **PNG**, **SVG** and **PDF** export it.
 
 Your drawing is also kept in the browser, so closing the tab doesn't lose it.
 
@@ -68,17 +68,16 @@ Your drawing is also kept in the browser, so closing the tab doesn't lose it.
 - **Canvas background:** six light colours, saved with the drawing.
 - **Grid:** shown on screen only; new shapes, moves and resizes snap to it, and rotation goes in 15° steps.
 - **Language:** English, Spanish, Catalan, French or Portuguese, chosen in the menu or taken from the browser.
-- Embedded in [Snowlog](https://github.com/serbenda/snowlog), where drawings are stored end-to-end encrypted and
-  shown inside notes.
 
 ## Three ways to use it
 | | How | Good for |
 |---|---|---|
-| 🌐 **Web** | [serbenda.github.io/bsketch](https://serbenda.github.io/bsketch/), in Chrome, Edge, Firefox or Safari. Chrome and Edge can install it as an app ("Install app") | Everyday use; works offline once opened |
+| 🌐 **Web** | [bendi.dev/bsketch](https://bendi.dev/bsketch/), in Chrome, Edge, Firefox or Safari. Chrome and Edge can install it as an app ("Install app") | Everyday use; works offline once opened |
 | 📄 **Portable** | **Portable version** in the site's menu downloads `bsketch-portable.html`: double-click it on Windows, macOS or Linux | Computers where you can't install anything. It is not a program, so antivirus tools don't block it |
-| 🖥️ **Desktop** | `bsketch-windows.exe`, `bsketch-macos.zip` and `bsketch-linux.AppImage`, built by the [Desktop workflow](https://github.com/serbenda/bsketch/actions/workflows/desktop.yml) (download them from a run's artifacts) | A window of its own, no browser |
+| 🖥️ **Desktop** | `bsketch-windows.exe`, `bsketch-macos.zip` and `bsketch-linux.AppImage`, built by the [Desktop workflow](https://github.com/serbenda/bsketch/actions/workflows/desktop.yml) and attached to each [release](https://github.com/serbenda/bsketch/releases/latest) | A window of its own, no browser |
+| 🗒️ **Inside Snowlog** | [Snowlog](https://github.com/serbenda/snowlog) embeds the editor: drawings live in your notes, end-to-end encrypted | Drawings that belong to your notes |
 
-The desktop builds are not signed: on macOS, open it the first time with right click → Open; on company computers
+The desktop builds are not signed yet (signing is planned in [P24](docs/phases/P24-signed-apps.md)): on macOS, open it the first time with right click → Open; on company computers
 the antivirus may block an unsigned executable (use the portable file there). They use the system's web engine
 (Edge on Windows, Safari on macOS, WebKit on Linux), which the system keeps up to date.
 
@@ -96,14 +95,19 @@ the antivirus may block an unsigned executable (use the portable file there). Th
 | Ctrl+F · Ctrl+Shift+L | Search the drawing · lock the selection (or unlock all) |
 | Ctrl+arrow keys | With a shape selected: the next shape on that side, joined by an arrow (Cmd on a Mac) |
 | Shift | Keep proportions while drawing or resizing; 15° steps for lines and rotation |
-| Ctrl+Z · Ctrl+Y | Undo · redo |
+| Ctrl+Z · Ctrl+Y (or Ctrl+Shift+Z) | Undo · redo |
+| Ctrl+A · Esc | Select everything · clear the selection |
 | Ctrl+D · Ctrl+C · Ctrl+V | Duplicate · copy · paste |
 | Ctrl+G · Ctrl+Shift+G | Group · ungroup |
 | G | Show the grid: new shapes and moves land on it (also in the ☰ menu) |
 | Ctrl+S · Ctrl+O | Save · open a file (Cmd on a Mac) |
 | Alt+Shift+C | Copy the selection (or the whole drawing) as a PNG, to paste in a chat or a document |
 | Delete · arrow keys | Delete · move the selection (Shift: 10 at a time; with the grid, one cell and Shift 1 px) |
-| Ctrl+wheel · Ctrl+0 | Zoom · back to 100% |
+| Alt+arrow keys · [ · ] | Resize · rotate the selection |
+| Tab · Shift+Tab | Go through the elements |
+| Ctrl+wheel · Ctrl++ · Ctrl+- · Ctrl+0 | Zoom · in · out · back to 100% |
+| N | While presenting: show or hide your speaker notes |
+| ? | Show the help: a short guide and every shortcut |
 | Double click · Enter | Write text: inside the shape when done on one (or edit the existing text) |
 
 To rotate, drag the round handle above the selection.
@@ -158,6 +162,9 @@ Everything else (requirements, verifying, building the portable and desktop vers
 ├── js/drawings.js     # the list of drawings in this browser
 ├── js/store.js        # where their scenes are kept (IndexedDB, or localStorage as a fallback)
 ├── js/i18n.js         # the interface's languages
+├── js/pdf.js          # PDF export, a page per frame, no library
+├── js/textdiagram.js  # text → diagram (list, Mermaid, A -> B)
+├── js/templates.js    # starter templates
 ├── fonts/             # handwriting font (Caveat, OFL)
 ├── desktop/           # desktop version (Tauri): icon, smoke test and src-tauri/
 ├── scripts/           # build-portable.mjs, and the template's setup, sync and check scripts
