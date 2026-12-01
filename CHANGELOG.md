@@ -3,6 +3,10 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned with [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Removed
+- **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
+  Italian, then Chinese and Japanese, planned. A Catalan browser gets its next language.
+
 ### Security
 - Audits before 2.0 ([P25](docs/phases/P25-audits.md)): a hostile file can no longer use up the page's memory or
   freeze it (a hachure budget per drawing, elbow routing with a budget, at most 500 slides, libraries that share

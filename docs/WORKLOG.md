@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
+- **Phase / issue:** P28, P29 (planned)
+- **What:** the CA dictionary, `ca` in `LANGS`, `LANG_CHOICES`, the language menu and the templates; tests updated
+  (a Catalan browser gets its next language); ROADMAP: P28 German and Italian, P29 Chinese and Japanese (replacing
+  the Galician and Basque plan); README.
+- **Why:** the owner chose the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and
+  Japanese. Each language costs every new string; Catalan, Galician and Basque aren't among them.
+- **Rejected:** keeping Catalan (the owner's call); Galician and Basque (their translations are kept aside, not
+  integrated, in case someone asks).
+- **Tested:** `npm test` 80 pass; the e2e language and help walkthroughs.
+- **Pending:** P28, P29.
+- **Files:** js/{i18n,prefs,templates}.js, index.html, tests/{scene.test.mjs,e2e/editor.e2e.mjs}, README.md,
+  CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
 - **Phase / issue:** P28 (planned)
 - **What:** the language menu shows Catalan as "Català / Valencià" (`index.html`); ROADMAP: P28, Galician and Basque.

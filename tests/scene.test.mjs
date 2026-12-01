@@ -518,7 +518,7 @@ test('languages: the chosen one, else the browser\'s, else English; untranslated
   assert.equal(pickLang('auto', ['de-DE', 'es']), 'es');
   assert.equal(pickLang('auto', ['fr-FR', 'de']), 'fr');
   assert.equal(pickLang('auto', ['pt-BR']), 'pt');
-  assert.equal(pickLang('auto', ['ca-ES']), 'ca');
+  assert.equal(pickLang('auto', ['ca-ES', 'es']), 'es', 'Catalan is no longer offered: the next language the browser asks for');
   assert.equal(pickLang('auto', ['de', 'ja']), 'en');
   assert.equal(pickLang('auto', []), 'en');
   const es = translator('es');
@@ -725,13 +725,13 @@ test('bending a curve by hand: through a point, either side, checked and dropped
   assert.deepEqual(E.midPoint(straight), { x: 100, y: 0 });
 });
 
-test('languages: Catalan, French and Portuguese translate what Spanish does, holes included', () => {
+test('languages: French and Portuguese translate what Spanish does, holes included', () => {
   const probe = [
     'Select', 'Text to diagram…', 'Selected: {n} elements', 'Opened "{name}": {n} elements.', '{i} of {n}',
     'Drawn: {n} boxes, {e} arrows.', 'All rights reserved.', 'Present (Shift+P)', 'Delete (Del)',
   ];
   const holes = (x) => (x.match(/\{\w+\}/g) || []).sort().join();
-  for (const lang of ['ca', 'fr', 'pt']) {
+  for (const lang of ['fr', 'pt']) {
     const t = translator(lang);
     for (const s of probe) {
       assert.notEqual(t(s), s, `${lang}: "${s}" is translated`);
