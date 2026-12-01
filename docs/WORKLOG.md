@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
+- **Phase / issue:** P28 (planned)
+- **What:** the language menu shows Catalan as "Català / Valencià" (`index.html`); ROADMAP: P28, Galician and Basque.
+- **Why:** the owner wants every language of Spain; Valencian is the same language as Catalan, served by the same
+  dictionary (a browser in `ca-ES-valencia` already gets Catalan).
+- **Rejected:** a separate Valencian dictionary; removing Catalan.
+- **Tested:** `npm test`.
+- **Pending:** P28.
+- **Files:** index.html, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — AGENTS.md and CLAUDE.md up to date
 - **Phase / issue:** — (documentation audit)
 - **What:** CLAUDE.md: `.claude/launch.json` already defines the local server, and the template's "P03" example is
