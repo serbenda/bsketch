@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — AGENTS.md and CLAUDE.md up to date
+- **Phase / issue:** — (documentation audit)
+- **What:** CLAUDE.md: `.claude/launch.json` already defines the local server, and the template's "P03" example is
+  gone; AGENTS.md: no `README.es.md` exception (the file doesn't exist); the stack is ADR 0002.
+  Committed by the owner: guardrail files.
+- **Why:** an audit of the documentation against the code found these lines still as the template left them.
+- **Rejected:** keeping the template's wording (it describes a project with no code yet).
+- **Tested:** documentation only.
+- **Pending:** nothing.
+- **Files:** AGENTS.md, CLAUDE.md, docs/WORKLOG.md
+
 ## 2026-12-01 — Documentation up to date after an audit; Node 22 in `engines`
 - **Phase / issue:** — (documentation audit, both projects)
 - **What:** README (the site's address, downloads from releases, Snowlog as a way to use it, every shortcut of the

@@ -77,6 +77,6 @@ Skills live in `.claude/skills/`. Load them when the task fits:
 - `record-changes` is our own and can be improved. Third-party skills are not modified; see `.claude/skills/UPSTREAM.md`.
 
 ## Project conventions
-- **Stack:** whatever the stack decision (ADR) of Stage S0 in [`docs/decisions/`](docs/decisions/) sets. Until then there is no code: do not pick a language or framework on your own.
+- **Stack:** [ADR 0002](docs/decisions/0002-stack-static-site-no-dependencies.md): a static site in plain JavaScript, with no runtime dependencies.
 - Code conventions are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-- **Language:** everything in the repository is written in English: code, comments, docs, commit messages, PRs and issues. Reply to the owner in the language they write in. The only exception is `README.es.md`, a Spanish guide to the template for the owner: keep it in sync when files, commands or skills change.
+- **Language:** everything in the repository is written in English: code, comments, docs, commit messages, PRs and issues. Reply to the owner in the language they write in.
