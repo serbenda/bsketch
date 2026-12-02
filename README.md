@@ -5,7 +5,7 @@
 **A hand-drawn whiteboard that never leaves your computer.**
 Sketch diagrams, flows and wireframes in the browser: no account, nothing to install, nothing sent anywhere.
 
-[**Open bsketch →**](https://bendi.dev/bsketch/)
+[**Open bsketch →**](https://bsketch.bendi.dev/)
 
 [![CI](https://github.com/serbenda/bsketch/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/serbenda/bsketch/actions/workflows/ci.yml)
 [![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey.svg)](LICENSE)
@@ -27,7 +27,7 @@ Sketch diagrams, flows and wireframes in the browser: no account, nothing to ins
 - **Fast to draw.** A hand-drawn look, text inside shapes, arrows that stick to them, and a shortcut for everything.
 
 ## Try it in a minute
-1. Open **[bendi.dev/bsketch](https://bendi.dev/bsketch/)**.
+1. Open **[bsketch.bendi.dev](https://bsketch.bendi.dev/)**.
 2. Press **R** and drag to draw a box. Double-click it and type.
 3. Press **R** again for a second box, then **A** and drag from one box to the other: the arrow sticks to both.
 4. Move a box: the arrow and the text follow it.
@@ -73,7 +73,7 @@ Your drawing is also kept in the browser, so closing the tab doesn't lose it.
 ## Three ways to use it
 | | How | Good for |
 |---|---|---|
-| 🌐 **Web** | [bendi.dev/bsketch](https://bendi.dev/bsketch/), in Chrome, Edge, Firefox or Safari. Chrome and Edge can install it as an app ("Install app") | Everyday use; works offline once opened |
+| 🌐 **Web** | [bsketch.bendi.dev](https://bsketch.bendi.dev/), in Chrome, Edge, Firefox or Safari. Chrome and Edge can install it as an app ("Install app") | Everyday use; works offline once opened |
 | 📄 **Portable** | **Portable version** in the site's menu downloads `bsketch-portable.html`: double-click it on Windows, macOS or Linux | Computers where you can't install anything. It is not a program, so antivirus tools don't block it |
 | 🖥️ **Desktop** | `bsketch-windows.exe`, `bsketch-macos.zip` and `bsketch-linux.AppImage`, built by the [Desktop workflow](https://github.com/serbenda/bsketch/actions/workflows/desktop.yml) and attached to each [release](https://github.com/serbenda/bsketch/releases/latest) | A window of its own, no browser |
 | 🗒️ **Inside Snowlog** | [Snowlog](https://github.com/serbenda/snowlog) embeds the editor: drawings live in your notes, end-to-end encrypted | Drawings that belong to your notes |

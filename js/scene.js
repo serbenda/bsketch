@@ -1250,7 +1250,7 @@ export function toExcalidraw(scene) {
     files[id] = { id, mimeType: dataURL.slice(5, dataURL.indexOf(';')), dataURL, created: 0 };
   }
   return {
-    type: 'excalidraw', version: 2, source: 'https://bendi.dev/bsketch/', elements: out,
+    type: 'excalidraw', version: 2, source: 'https://bsketch.bendi.dev/', elements: out,
     appState: { viewBackgroundColor: scene.background || '#ffffff', gridSize: null }, files,
   };
 }

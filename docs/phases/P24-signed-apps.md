@@ -1,7 +1,7 @@
 # P24 — Signed desktop apps
 
 - **Stage:** S8
-- **Status:** ⬜ waiting for the owner (accounts and secrets, or a decision to ship unsigned)
+- **Status:** ⛔ dropped by the owner (2026-12-02): "no puedo firmar". The apps ship unsigned; R-001 accepted
 - **Issue:** —
 - **Dates:** 2026-11-26 → —
 - **Owner approvals:** 2026-11-20 the road to 2.0

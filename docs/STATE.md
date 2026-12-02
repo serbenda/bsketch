@@ -7,9 +7,9 @@ Last updated: 2026-12-02
 
 ## Where we are
 - **Mode:** full
-- **Current stage:** S8 — 2.0.0 (see [ROADMAP](ROADMAP.md))
+- **Current stage:** S8 — 2.0.0: the version PR is open (see [ROADMAP](ROADMAP.md))
 - **Phase in progress:** [P25](phases/P25-audits.md) and [P27](phases/P27-format-freeze.md) (agent parts done, owner's parts open); [P24](phases/P24-signed-apps.md) waiting for the owner
-- **Environment:** https://bendi.dev/bsketch/ (GitHub Pages, published by the Pages workflow on `main`), the portable file, and the desktop builds attached to each release
+- **Environment:** https://bsketch.bendi.dev/ (GitHub Pages, published by the Pages workflow on `main`), the portable file, and the desktop builds attached to each release
 - **Working branch:** `development`
 
 ## Current work
