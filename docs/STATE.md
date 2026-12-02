@@ -17,7 +17,7 @@ Last updated: 2026-12-02
 
 ## Recently done
 - **v2.0.0 released** (2026-12-02), tag on the built commit `4c80720`, with the three apps unsigned and their signed
-  provenance (S8; version in PR #48). Own address https://bsketch.bendi.dev/ (R-006 mitigated).
+  provenance (S8; version in PR #48). Own address https://bsketch.bendi.dev/, HTTPS enforced (R-006 mitigated).
 - [P24](phases/P24-signed-apps.md): dropped by the owner ("no puedo firmar"); R-001 accepted.
 - [P25](phases/P25-audits.md): done; the owner accepted the screen-reader check.
 - [P26](phases/P26-in-app-help.md): help inside the app.
@@ -72,9 +72,7 @@ Last updated: 2026-12-02
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. Owner: turn on *Enforce HTTPS* for bsketch.bendi.dev (Settings → Pages). Until then the site is also served over
-   http, and there the service worker (offline use, install as an app) does not work.
-2. Fixes and small improvements as they come (2.0.x).
+1. Fixes and small improvements as they come (2.0.x).
 
 ## Blocked / awaiting decision
 - None.
