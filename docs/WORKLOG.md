@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Device checks (P19) by the agent
+- **Phase / issue:** P19
+- **What:** Playwright in Firefox (Gecko, in a Linux container), WebKit and an emulated iPhone against the site and the
+  portable file; the macOS app by hand. All pass; results in P02's table; R-002 mitigated.
+- **Why:** the owner asked the agent to run the checks it can before 2.0.
+- **Rejected:** treating the macOS app's empty first window as a bug: it didn't happen again on any later launch, nor
+  with four earlier builds (bisected to rule out a regression).
+- **Tested:** the scripts are outside the repository (the agent's scratch folder); no code changed.
+- **Pending:** the owner: Windows, a real phone, a screen reader (P25), signing (P24), R-006; then 2.0.0 (P27).
+- **Files:** docs (phases/P02-owner-tests-and-release.md, RISKS, ROADMAP, STATE, WORKLOG)
+
 ## 2026-12-02 — Chinese and Japanese (P29)
 - **Phase / issue:** P29
 - **What:** ZH and JA dictionaries (253 strings each), the language menu (简体中文, 日本語), the templates in both;
