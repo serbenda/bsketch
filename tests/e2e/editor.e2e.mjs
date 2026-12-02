@@ -1105,7 +1105,7 @@ test('bend an arrow by dragging its middle; back near the line it is straight ag
   }
 });
 
-for (const [lang, newDrawing, style] of [['fr', 'Nouveau dessin', 'Style'], ['pt', 'Novo desenho', 'Estilo'], ['de', 'Neue Zeichnung', 'Stil'], ['it', 'Nuovo disegno', 'Stile']]) {
+for (const [lang, newDrawing, style] of [['fr', 'Nouveau dessin', 'Style'], ['pt', 'Novo desenho', 'Estilo'], ['de', 'Neue Zeichnung', 'Stil'], ['it', 'Nuovo disegno', 'Stile'], ['zh', '新建绘图', '样式'], ['ja', '新しい図', 'スタイル']]) {
   test(`the interface in ${lang}, chosen in the menu`, { skip }, async () => {
     const page = await browser.newPage();
     try {

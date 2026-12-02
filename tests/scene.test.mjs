@@ -733,7 +733,7 @@ test('languages: every language translates what Spanish does, holes included', (
     'Drawn: {n} boxes, {e} arrows.', 'All rights reserved.', 'Present (Shift+P)', 'Delete (Del)',
   ];
   const holes = (x) => (x.match(/\{\w+\}/g) || []).sort().join();
-  for (const lang of ['fr', 'pt', 'de', 'it']) {
+  for (const lang of ['fr', 'pt', 'de', 'it', 'zh', 'ja']) {
     const t = translator(lang);
     for (const s of probe) {
       assert.notEqual(t(s), s, `${lang}: "${s}" is translated`);
@@ -827,4 +827,17 @@ test('hostile files: elbow arrows by the thousand, a library repeating one pictu
   assert.equal(txt.elements[1].notes, 'xy');
   // eslint-disable-next-line no-control-regex
   assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(toSvgString({ ...E.emptyScene(), elements: [{ ...txt.elements[0], text: 'p\u0002q' }] })), 'the SVG is well-formed');
+});
+
+test('Chinese and Japanese text inside a shape wraps between characters, and Latin words stay whole', () => {
+  // A measurer like a browser's: Chinese and Japanese characters as wide as the font size, Latin letters half.
+  E.setTextMeasurer((t, fs) => [...t].reduce((n, c) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(c) ? fs : fs / 2), 0));
+  const lines = (text, w = 100) => E.textLines({ type: 'text', text, containerId: 'box', w, fontSize: 20 });
+  // Five characters fit in 100.
+  assert.deepEqual(lines('这是一个很长的中文句子'), ['这是一个很', '长的中文句', '子']);
+  assert.deepEqual(lines('日本語のテキストです'), ['日本語のテ', 'キストです']);
+  for (const l of lines('会议记录 meeting notes 明天')) assert.ok(E.measureText(l, 20) <= 100 * 1.6, l);
+  assert.deepEqual(lines('hello world foo bar baz'), ['hello', 'world foo', 'bar baz'], 'Latin text as before');
+  assert.match(E.FONTS.normal, /PingFang SC/);
+  assert.match(E.fontOf({}), /Hiragino Maru Gothic ProN/);
 });
