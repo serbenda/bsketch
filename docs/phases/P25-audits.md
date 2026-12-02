@@ -1,7 +1,7 @@
 # P25 — Audits before 2.0
 
 - **Stage:** S8
-- **Status:** ⏳ in progress (the agent's part done; the owner reviews, checks with a screen reader and decides R-006)
+- **Status:** ✅ done (2026-12-02: the owner accepted the screen-reader check as is; R-006 mitigated by bsketch's own subdomain)
 - **Issue:** —
 - **Dates:** 2026-11-21 → —
 - **Owner approvals:** 2026-11-20 the road to 2.0; 2026-11-21 "Sí, sigue con P25"
@@ -44,7 +44,7 @@ validation (no prototype pollution), `data:` URLs, SVG and PDF escaping, storage
 - [x] axe-core: no violation in any state, light or dark.
 - [x] 10,000 elements and 20 big photos within budget, in an e2e test.
 - [x] `npm test` and `npm run test:e2e` pass.
-- [ ] The owner: a screen-reader check (P19) and the decision on R-006.
+- [x] The owner: a screen-reader check (P19) and the decision on R-006 (2026-12-02: accepted; bsketch.bendi.dev).
 
 ## Security impact
 - Lowers it: the denial-of-service findings closed; R-006 recorded.

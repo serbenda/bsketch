@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — bsketch 2.0.0
+- **Phase / issue:** P27 (the release), S8; P24 dropped, P25 and P19 done
+- **What:** version 2.0.0 in package.json, the desktop app (tauri.conf.json, Cargo.toml, Cargo.lock) and CHANGELOG
+  (`[2.0.0]`, one section of each kind). The owner: no signing (R-001 accepted, P24 dropped), the screen-reader and
+  device checks accepted, the own subdomain bsketch.bendi.dev (R-006 mitigated); addresses in README, SUPPORT, STATE
+  and the Excalidraw export's `source` changed to it. ROADMAP: S3, S6, P19, P25 done.
+- **Why:** the owner's go for 2.0.0 ("genera la release").
+- **Rejected:** nothing.
+- **Tested:** `npm test`, `npm run test:e2e`.
+- **Pending:** the owner enforces HTTPS in Pages' settings (it is off: offline use and installing need it); after the
+  merge, `~/workspace/claude/bsketch-release.sh 2.0.0`.
+- **Files:** package.json, desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}, js/scene.js, CHANGELOG.md,
+  README.md, SUPPORT.md, docs (RISKS, ROADMAP, STATE, WORKLOG, phases/P24, P25, P27)
+
 ## 2026-12-02 — Device checks (P19) by the agent
 - **Phase / issue:** P19
 - **What:** Playwright in Firefox (Gecko, in a Linux container), WebKit and an emulated iPhone against the site and the

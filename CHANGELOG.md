@@ -3,11 +3,20 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned with [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-02
 ### Added
 - **Chinese (simplified) and Japanese**: the whole interface, the help and the templates. Their text wraps inside
   shapes between characters (they don't use spaces), and system fonts with their characters follow the handwriting
   one.
 - **German and Italian**: the whole interface, the help and the templates.
+- **Help inside the app** (☰ menu or **?**): a short guide and every keyboard shortcut, in each language, offline.
+- **The `.sketch` format is frozen** ([docs/FORMAT.md](docs/FORMAT.md)): every file saved by 1.0.0 or later opens in
+  every later version, tested with a file saved by each release; [SUPPORT.md](SUPPORT.md) says which versions get fixes.
+
+### Changed
+- **Its own address: https://bsketch.bendi.dev** (bendi.dev/bsketch and the GitHub Pages address redirect to it), so
+  no other page of the site shares the drawings kept in the browser.
 
 ### Removed
 - **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
@@ -19,11 +28,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   their pictures, linear-time text to diagram, files up to 100 MB); a drawing that stops the page isn't opened again
   on the next start; exported SVG stays well-formed whatever the text.
 - Desktop app: Rust dependencies updated for new advisories (`url`, `cookie`).
-
-### Added
-- **Help inside the app** (☰ menu or **?**): a short guide and every keyboard shortcut, in each language, offline.
-- **The `.sketch` format is frozen** ([docs/FORMAT.md](docs/FORMAT.md)): every file saved by 1.0.0 or later opens in
-  every later version, tested with a file saved by each release; [SUPPORT.md](SUPPORT.md) says which versions get fixes.
 
 ## [1.5.0] - 2026-11-21
 ### Added

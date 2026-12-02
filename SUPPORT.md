@@ -3,7 +3,7 @@
 bsketch is made and maintained by one person, as a personal project. Its use is governed by the [LICENSE](LICENSE).
 
 ## Which versions get fixes
-- **Only the latest version** gets fixes, security ones included: the web version at https://bendi.dev/bsketch/
+- **Only the latest version** gets fixes, security ones included: the web version at https://bsketch.bendi.dev/
   is always the latest; the portable file and the desktop apps are updated by downloading the latest release.
 - After 2.0.0, changes come as **2.0.x** (fixes) and **2.x** (small improvements that keep everything working).
 

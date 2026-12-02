@@ -1,7 +1,7 @@
 # P27 — The `.sketch` format frozen, and 2.0.0
 
 - **Stage:** S8
-- **Status:** ⏳ in progress (the agent's part done; the `v2.0.0` release waits for the rest of S8)
+- **Status:** ⏳ the version PR (2.0.0) is open; the owner releases it
 - **Issue:** —
 - **Dates:** 2026-11-21 → —
 - **Owner approvals:** 2026-11-20 the road to 2.0; 2026-11-21 "Sí, empieza S8"
