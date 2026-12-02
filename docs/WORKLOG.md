@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — German and Italian (P28)
+- **Phase / issue:** P28
+- **What:** DE and IT dictionaries (253 strings each), `LANGS`, `LANG_CHOICES`, the language menu (Deutsch,
+  Italiano), the five templates in both; tests: the language choice (a Russian browser now stands for "not offered"),
+  every language translates the probe strings, the e2e menu walkthrough in German and Italian.
+- **Why:** the owner's languages: English, Spanish, French, Portuguese, German, Italian (Chinese and Japanese next).
+- **Rejected:** nothing.
+- **Tested:** `npm test` 80 pass, `npm run test:e2e` 35 pass.
+- **Pending:** a native speaker's read; P29 (Chinese and Japanese).
+- **Files:** js/{i18n,prefs,templates}.js, index.html, tests/{scene.test.mjs,e2e/editor.e2e.mjs}, README.md,
+  CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — Templates: blank lines with spaces left by removing Catalan
 - **Phase / issue:** — (CI: editorconfig)
 - **What:** `js/templates.js` had five lines with only spaces where the Catalan texts were removed; deleted.

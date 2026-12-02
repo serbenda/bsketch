@@ -515,11 +515,13 @@ test('drawings kept by older versions in localStorage move into IndexedDB; a fai
 test('languages: the chosen one, else the browser\'s, else English; untranslated text stays English', () => {
   assert.equal(pickLang('es', ['en-US']), 'es');
   assert.equal(pickLang('auto', ['es-ES', 'en']), 'es');
-  assert.equal(pickLang('auto', ['de-DE', 'es']), 'es');
-  assert.equal(pickLang('auto', ['fr-FR', 'de']), 'fr');
+  assert.equal(pickLang('auto', ['ru-RU', 'es']), 'es');
+  assert.equal(pickLang('auto', ['de-AT']), 'de');
+  assert.equal(pickLang('auto', ['it-CH', 'en']), 'it');
+  assert.equal(pickLang('auto', ['fr-FR', 'ru']), 'fr');
   assert.equal(pickLang('auto', ['pt-BR']), 'pt');
   assert.equal(pickLang('auto', ['ca-ES', 'es']), 'es', 'Catalan is no longer offered: the next language the browser asks for');
-  assert.equal(pickLang('auto', ['de', 'ja']), 'en');
+  assert.equal(pickLang('auto', ['ru', 'ko']), 'en');
   assert.equal(pickLang('auto', []), 'en');
   const es = translator('es');
   assert.equal(es('Rectangle'), 'Rectángulo');
@@ -725,13 +727,13 @@ test('bending a curve by hand: through a point, either side, checked and dropped
   assert.deepEqual(E.midPoint(straight), { x: 100, y: 0 });
 });
 
-test('languages: French and Portuguese translate what Spanish does, holes included', () => {
+test('languages: every language translates what Spanish does, holes included', () => {
   const probe = [
     'Select', 'Text to diagram…', 'Selected: {n} elements', 'Opened "{name}": {n} elements.', '{i} of {n}',
     'Drawn: {n} boxes, {e} arrows.', 'All rights reserved.', 'Present (Shift+P)', 'Delete (Del)',
   ];
   const holes = (x) => (x.match(/\{\w+\}/g) || []).sort().join();
-  for (const lang of ['fr', 'pt']) {
+  for (const lang of ['fr', 'pt', 'de', 'it']) {
     const t = translator(lang);
     for (const s of probe) {
       assert.notEqual(t(s), s, `${lang}: "${s}" is translated`);

@@ -3,6 +3,9 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned with [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **German and Italian**: the whole interface, the help and the templates.
+
 ### Removed
 - **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
   Italian, then Chinese and Japanese, planned. A Catalan browser gets its next language.
