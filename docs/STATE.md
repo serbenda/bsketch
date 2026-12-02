@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Where we are
 - **Mode:** full
@@ -67,7 +67,8 @@ Last updated: 2026-12-01
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. P19 (owner first): the device checklist on Safari, Firefox, a real phone and the desktop apps; fixes in 1.5.x.
+1. P19: the agent ran the device checks (Firefox, WebKit, an emulated iPhone, the macOS app: all pass, see P02); left
+   to the owner: Windows, a real phone, a screen reader.
 2. Owner: P24 signing accounts (or an ADR to ship unsigned), the R-006 decision, P25's screen-reader check; then
    v2.0.0 (P27).
 

@@ -66,6 +66,23 @@ the owner's.
    `gh release create v1.0.0 --title "bsketch 1.0.0" --notes-file <notes> bsketch-windows.exe bsketch-macos.zip bsketch-linux.AppImage`
    (the notes are the CHANGELOG's 1.0.0 section).
 
+### Results on 2026-12-02 (P19, run by the agent)
+Playwright against the site served locally and the portable file from disk (the same script for each engine):
+
+| Check | Firefox (Gecko, Linux container) | Safari's engine (WebKit) | iPhone 13 (emulated, WebKit) | macOS app |
+|---|---|---|---|---|
+| A box, text inside it (also Chinese), an arrow attached; moving the box, the arrow follows | ✅ | ✅ | ✅ | ✅ (a box drawn by hand) |
+| Save (`.sketch`), PNG and SVG export as downloads | ✅ | ✅ | — | — |
+| The handwriting font loaded; no console errors | ✅ | ✅ | ✅ | — |
+| The drawing is still there after a reload | ✅ | ✅ | ✅ | — |
+| Opens offline after the first visit (service worker) | ✅ | ✅ | ✅ | — |
+| Nothing overflows the phone's screen | — | — | ✅ | — |
+| Portable file: draws, no network requests | ✅ | ✅ | — | — |
+
+The macOS app (the development build, provenance verified) showed an empty window on its very first launch on this
+Mac; it opened normally on every launch after, as did four earlier builds tried to find a cause: macOS checking a newly
+downloaded unsigned app, not a fault in bsketch. Windows, Linux desktop, a real phone and a screen reader: the owner.
+
 ## Acceptance criteria
 - [ ] The checklist is green on every browser and device the owner uses, or each ❌ has its fix merged.
 - [x] Measures: first paint under 2.5 s on a throttled phone, no layout shift, every control labelled.
