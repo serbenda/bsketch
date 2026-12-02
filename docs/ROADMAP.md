@@ -85,7 +85,7 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
 | P26 | [Help inside the app: a short guide and every shortcut, in each language, offline](phases/P26-in-app-help.md) | Agent | ✅ |
 | P27 | [Freeze: `.sketch` format version 1 documented and promised to open in every later version (tests with saved files from each release); support policy; the `v2.0.0` release](phases/P27-format-freeze.md) | Agent, owner releases | ⏳ |
 | P28 | German and Italian (the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese; Catalan removed on 2026-12-01) | Agent | ✅ |
-| P29 | Chinese (simplified) and Japanese: a handwriting font that has their characters, and text measuring without spaces between words | Agent | ⬜ |
+| P29 | Chinese (simplified) and Japanese: a handwriting font that has their characters, and text measuring without spaces between words | Agent | ✅ |
 
 ### Exit criterion for 2.0.0
 - [ ] S6 and S7 done and released.

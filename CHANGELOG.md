@@ -4,6 +4,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ## [Unreleased]
 ### Added
+- **Chinese (simplified) and Japanese**: the whole interface, the help and the templates. Their text wraps inside
+  shapes between characters (they don't use spaces), and system fonts with their characters follow the handwriting
+  one.
 - **German and Italian**: the whole interface, the help and the templates.
 
 ### Removed

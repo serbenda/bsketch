@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Chinese and Japanese (P29)
+- **Phase / issue:** P29
+- **What:** ZH and JA dictionaries (253 strings each), the language menu (简体中文, 日本語), the templates in both;
+  `js/scene.js`: text inside a shape wraps between Chinese and Japanese characters (they don't use spaces; Latin words
+  stay whole), the fallback measurer counts them as wide as the font size, and both fonts list system fonts with their
+  characters (Hiragino, PingFang, Yu Gothic, Microsoft YaHei, Noto Sans CJK) after the Latin ones.
+- **Why:** the owner's languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese.
+- **Rejected:** shipping a CJK handwriting font (several MB, against "nothing more to download"); line-break rules
+  for punctuation (kinsoku) for now.
+- **Tested:** `npm test` 81 pass (a wrapping test with its own measurer), `npm run test:e2e` 37 pass.
+- **Pending:** a native speaker's read; kinsoku if someone asks.
+- **Files:** js/{i18n,prefs,templates,scene}.js, index.html, tests/{scene.test.mjs,e2e/editor.e2e.mjs}, README.md,
+  CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-02 — German and Italian (P28)
 - **Phase / issue:** P28
 - **What:** DE and IT dictionaries (253 strings each), `LANGS`, `LANG_CHOICES`, the language menu (Deutsch,
