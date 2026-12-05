@@ -31,7 +31,7 @@ const ES = {
   'Line style': 'Tipo de línea', Dashed: 'Discontinua', Arrowheads: 'Puntas de flecha', End: 'Final', Start: 'Inicio',
   Both: 'Ambas', None: 'Ninguna', Route: 'Recorrido', 'Present (Shift+P)': 'Presentar (Mayús+P)', Presentation: 'Presentación', 'Previous slide (←)': 'Diapositiva anterior (←)',
   'Next slide (→)': 'Diapositiva siguiente (→)', 'End the presentation (Esc)': 'Terminar la presentación (Esc)',
-  'Presenting. Arrow keys move through the slides; Escape ends.': 'Presentando. Las flechas recorren las diapositivas; Escape termina.', Corners: 'Esquinas', Sharp: 'Rectas', Round: 'Redondeadas', Dotted: 'Punteada', 'Cross-hatch': 'Trama',
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "Presentando. Las flechas recorren las diapositivas; P dibuja, L es el puntero láser, C borra el dibujo; Escape termina.", "Laser pointer (L)": "Puntero láser (L)", "Pen: draw on the slide (P)": "Rotulador: dibujar en la diapositiva (P)", "Clear the drawing on this slide (C)": "Borrar lo dibujado en esta diapositiva (C)", "Pen: draw on the slide. C clears it.": "Rotulador: dibuja en la diapositiva. C lo borra.", "Laser pointer.": "Puntero láser.", Corners: 'Esquinas', Sharp: 'Rectas', Round: 'Redondeadas', Dotted: 'Punteada', 'Cross-hatch': 'Trama',
   'Lock (Ctrl+Shift+L)': 'Bloquear (Ctrl+Mayús+L)', 'Unlock all': 'Desbloquear todo', 'Locked: {n}': 'Bloqueados: {n}',
   'Search the drawing': 'Buscar en el dibujo', 'Previous (Shift+Enter)': 'Anterior (Mayús+Intro)', 'Next (Enter)': 'Siguiente (Intro)',
   'Close the search (Esc)': 'Cerrar la búsqueda (Esc)', 'No results': 'Sin resultados', '{n} found': '{n} encontrados', '{i} of {n}': '{i} de {n}', Flow: 'Flujo', Still: 'Quieto', Animated: 'Animado', Straight: 'Recto', Elbow: 'Con codo', Curve: 'Curva',
@@ -135,6 +135,9 @@ const ES = {
   // Safety limits
   "That file is too big to open (more than 100 MB).": "Ese archivo es demasiado grande para abrirlo (más de 100 MB).",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "El último dibujo no se pudo mostrar, así que se ha abierto uno nuevo. El otro sigue en el menú.",
+  "Draw on the slide with the pen": "Dibujar en la diapositiva con el rotulador",
+  "Point with the laser": "Señalar con el láser",
+  "Clear what was drawn on the slide": "Borrar lo dibujado en la diapositiva",
 };
 
 // Catalan
@@ -209,7 +212,6 @@ const FR = {
   "Previous slide (←)": "Diapositive précédente (←)",
   "Next slide (→)": "Diapositive suivante (→)",
   "End the presentation (Esc)": "Terminer la présentation (Échap)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "Présentation en cours. Les flèches parcourent les diapositives ; Échap termine.",
   "Corners": "Coins",
   "Sharp": "Droits",
   "Round": "Arrondis",
@@ -394,6 +396,15 @@ const FR = {
   // Safety limits
   "That file is too big to open (more than 100 MB).": "Ce fichier est trop volumineux pour être ouvert (plus de 100 Mo).",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "Le dernier dessin n'a pas pu être affiché : un nouveau a été ouvert. L'autre est toujours dans le menu.",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "Présentation en cours. Les flèches parcourent les diapositives ; P dessine, L est le pointeur laser, C efface le dessin ; Échap termine.",
+  "Laser pointer (L)": "Pointeur laser (L)",
+  "Pen: draw on the slide (P)": "Feutre : dessiner sur la diapositive (P)",
+  "Clear the drawing on this slide (C)": "Effacer le dessin de cette diapositive (C)",
+  "Pen: draw on the slide. C clears it.": "Feutre : dessinez sur la diapositive. C l’efface.",
+  "Laser pointer.": "Pointeur laser.",
+  "Draw on the slide with the pen": "Dessiner sur la diapositive avec le feutre",
+  "Point with the laser": "Pointer avec le laser",
+  "Clear what was drawn on the slide": "Effacer ce qui a été dessiné sur la diapositive",
 };
 
 // Portuguese (Portugal)
@@ -468,7 +479,6 @@ const PT = {
   "Previous slide (←)": "Diapositivo anterior (←)",
   "Next slide (→)": "Diapositivo seguinte (→)",
   "End the presentation (Esc)": "Terminar a apresentação (Esc)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "A apresentar. As setas percorrem os diapositivos; Escape termina.",
   "Corners": "Cantos",
   "Sharp": "Retos",
   "Round": "Arredondados",
@@ -653,6 +663,15 @@ const PT = {
   // Safety limits
   "That file is too big to open (more than 100 MB).": "Esse ficheiro é demasiado grande para ser aberto (mais de 100 MB).",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "Não foi possível mostrar o último desenho, por isso foi aberto um novo. O outro continua no menu.",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "A apresentar. As setas percorrem os diapositivos; P desenha, L é o ponteiro laser, C apaga o desenho; Escape termina.",
+  "Laser pointer (L)": "Ponteiro laser (L)",
+  "Pen: draw on the slide (P)": "Marcador: desenhar no diapositivo (P)",
+  "Clear the drawing on this slide (C)": "Apagar o desenho deste diapositivo (C)",
+  "Pen: draw on the slide. C clears it.": "Marcador: desenhe no diapositivo. C apaga.",
+  "Laser pointer.": "Ponteiro laser.",
+  "Draw on the slide with the pen": "Desenhar no diapositivo com o marcador",
+  "Point with the laser": "Apontar com o laser",
+  "Clear what was drawn on the slide": "Apagar o que foi desenhado no diapositivo",
 };
 
 const DE = {
@@ -726,7 +745,6 @@ const DE = {
   "Previous slide (←)": "Vorherige Folie (←)",
   "Next slide (→)": "Nächste Folie (→)",
   "End the presentation (Esc)": "Präsentation beenden (Esc)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "Präsentation läuft. Mit den Pfeiltasten wechselst du die Folien; Esc beendet.",
   "Corners": "Ecken",
   "Sharp": "Eckig",
   "Round": "Abgerundet",
@@ -909,6 +927,15 @@ const DE = {
   "Keys": "Tasten",
   "That file is too big to open (more than 100 MB).": "Diese Datei ist zu groß zum Öffnen (mehr als 100 MB).",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "Die letzte Zeichnung konnte nicht angezeigt werden, daher wurde eine neue geöffnet. Die andere ist weiterhin im Menü.",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "Präsentation läuft. Mit den Pfeiltasten wechselst du die Folien; P zeichnet, L ist der Laserpointer, C löscht die Zeichnung; Esc beendet.",
+  "Laser pointer (L)": "Laserpointer (L)",
+  "Pen: draw on the slide (P)": "Stift: auf die Folie zeichnen (P)",
+  "Clear the drawing on this slide (C)": "Zeichnung auf dieser Folie löschen (C)",
+  "Pen: draw on the slide. C clears it.": "Stift: Zeichne auf die Folie. C löscht es.",
+  "Laser pointer.": "Laserpointer.",
+  "Draw on the slide with the pen": "Mit dem Stift auf die Folie zeichnen",
+  "Point with the laser": "Mit dem Laser zeigen",
+  "Clear what was drawn on the slide": "Das auf die Folie Gezeichnete löschen",
 };
 
 const IT = {
@@ -982,7 +1009,6 @@ const IT = {
   "Previous slide (←)": "Diapositiva precedente (←)",
   "Next slide (→)": "Diapositiva successiva (→)",
   "End the presentation (Esc)": "Termina la presentazione (Esc)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "Presentazione in corso. Le frecce scorrono le diapositive; Esc termina.",
   "Corners": "Angoli",
   "Sharp": "Vivi",
   "Round": "Arrotondati",
@@ -1165,6 +1191,15 @@ const IT = {
   "Keys": "Tasti",
   "That file is too big to open (more than 100 MB).": "Quel file è troppo grande per essere aperto (più di 100 MB).",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "Non è stato possibile mostrare l'ultimo disegno, quindi ne è stato aperto uno nuovo. L'altro è ancora nel menu.",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "Presentazione in corso. Le frecce scorrono le diapositive; P disegna, L è il puntatore laser, C cancella il disegno; Esc termina.",
+  "Laser pointer (L)": "Puntatore laser (L)",
+  "Pen: draw on the slide (P)": "Pennarello: disegna sulla diapositiva (P)",
+  "Clear the drawing on this slide (C)": "Cancella il disegno su questa diapositiva (C)",
+  "Pen: draw on the slide. C clears it.": "Pennarello: disegna sulla diapositiva. C lo cancella.",
+  "Laser pointer.": "Puntatore laser.",
+  "Draw on the slide with the pen": "Disegnare sulla diapositiva con il pennarello",
+  "Point with the laser": "Indicare con il laser",
+  "Clear what was drawn on the slide": "Cancellare ciò che è stato disegnato sulla diapositiva",
 };
 
 const ZH = {
@@ -1238,7 +1273,6 @@ const ZH = {
   "Previous slide (←)": "上一张幻灯片 (←)",
   "Next slide (→)": "下一张幻灯片 (→)",
   "End the presentation (Esc)": "结束演示 (Esc)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "正在演示。方向键切换幻灯片；Esc 结束演示。",
   "Corners": "边角",
   "Sharp": "直角",
   "Round": "圆角",
@@ -1421,6 +1455,15 @@ const ZH = {
   "Keys": "按键",
   "That file is too big to open (more than 100 MB).": "该文件太大，无法打开（超过 100 MB）。",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "无法显示上一个绘图，因此已打开一个新绘图。原绘图仍在菜单中。",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "正在演示。方向键切换幻灯片；P 绘图，L 为激光笔，C 清除绘图；Esc 结束演示。",
+  "Laser pointer (L)": "激光笔 (L)",
+  "Pen: draw on the slide (P)": "画笔：在幻灯片上绘图 (P)",
+  "Clear the drawing on this slide (C)": "清除此幻灯片上的绘图 (C)",
+  "Pen: draw on the slide. C clears it.": "画笔：在幻灯片上绘图。按 C 清除。",
+  "Laser pointer.": "激光笔。",
+  "Draw on the slide with the pen": "用画笔在幻灯片上绘图",
+  "Point with the laser": "用激光笔指示",
+  "Clear what was drawn on the slide": "清除幻灯片上绘制的内容",
 };
 
 const JA = {
@@ -1494,7 +1537,6 @@ const JA = {
   "Previous slide (←)": "前のスライド (←)",
   "Next slide (→)": "次のスライド (→)",
   "End the presentation (Esc)": "プレゼンテーションを終了 (Esc)",
-  "Presenting. Arrow keys move through the slides; Escape ends.": "プレゼンテーション中です。矢印キーでスライドを移動し、Esc で終了します。",
   "Corners": "角",
   "Sharp": "直角",
   "Round": "丸み",
@@ -1677,6 +1719,15 @@ const JA = {
   "Keys": "キー",
   "That file is too big to open (more than 100 MB).": "このファイルは大きすぎて開けません（100 MB 超）。",
   "The last drawing could not be shown, so a new one was opened. The other one is still in the menu.": "最後の図を表示できなかったため、新しい図を開きました。元の図はメニューに残っています。",
+  "Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.": "プレゼンテーション中です。矢印キーでスライドを移動し、P で描画、L でレーザーポインター、C で描画を消去、Esc で終了します。",
+  "Laser pointer (L)": "レーザーポインター (L)",
+  "Pen: draw on the slide (P)": "ペン：スライドに描く (P)",
+  "Clear the drawing on this slide (C)": "このスライドの描画を消去 (C)",
+  "Pen: draw on the slide. C clears it.": "ペン：スライドに描きます。C で消去します。",
+  "Laser pointer.": "レーザーポインター。",
+  "Draw on the slide with the pen": "ペンでスライドに描く",
+  "Point with the laser": "レーザーで指し示す",
+  "Clear what was drawn on the slide": "スライドに描いたものを消去",
 };
 
 const DICTS = { en: {}, es: ES, fr: FR, pt: PT, de: DE, it: IT, zh: ZH, ja: JA };

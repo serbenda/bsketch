@@ -45,7 +45,8 @@ Your drawing is also kept in the browser, so closing the tab doesn't lose it.
 - Three fonts for text: handwriting, normal and code.
 - Arrows and lines straight, **with an elbow** (going around the shapes in their way) or **curved** (drag the middle to bend them as you like).
 - **Pictures:** insert, paste or drop them; arrows attach to them.
-- **Present** a drawing frame by frame, full screen, with a laser pointer, speaker notes and a timer.
+- **Present** a drawing frame by frame, full screen, with a laser pointer, a pen to draw on the slide (finger, stylus
+  or mouse; the ink is not saved), speaker notes and a timer.
 - **Frames** to title and group part of a drawing: what lies on them is cut at their border, and a frame exports
   exactly that part.
 - A **library** of pieces to reuse, which also reads Excalidraw libraries.

@@ -3,6 +3,10 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned with [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **A pen while presenting**, next to the laser pointer: draw on the slide with a finger, a tablet's stylus or the
+  mouse (P), and the ink stays until you clear it (C) or the presentation ends. Each slide keeps its own; nothing goes
+  into the drawing. With a stylus, the hand resting on the screen doesn't draw. L goes back to the laser.
 
 ## [2.0.0] - 2026-12-02
 ### Added

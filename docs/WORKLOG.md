@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — A pen while presenting
+- **Phase / issue:** — (owner's request: "the laser fades; with a tablet I want to draw")
+- **What:** the presentation bar gets a laser button, a pen button and "clear the drawing on this slide" (keys L, P,
+  C). The pen draws red ink with a finger, a stylus (every coalesced point, so lines are smooth) or the mouse; each
+  slide keeps its own ink until cleared; it is never written into the drawing and goes when the presentation ends.
+  Once a stylus has drawn, touches are ignored (the hand resting on the screen). At most 20,000 points per slide.
+  The help's presentation keys and the status line say so, in every language.
+- **Why:** the owner chose ink that stays on the slide and isn't saved (2026-12-05).
+- **Rejected:** saving the strokes into the drawing as pencil elements (the owner preferred the slide-only ink);
+  colours and widths for the pen (one red, as the laser, until someone asks).
+- **Files:** js/editor.js, js/i18n.js, index.html, sw.js (cache version), tests/e2e/editor.e2e.mjs, README.md,
+  CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** feat: a pen to draw on the slide while presenting
+- **Tested:** `npm test` 81; e2e 38 in Chrome (new: the pen's ink stays after the laser would fade, C and the button
+  clear it, nothing goes into the drawing, a new presentation starts clean); checked by hand in the browser.
+- **Pending:** the owner tries it on a tablet with a stylus.
+
 ## 2026-12-02 — bsketch 2.0.0
 - **Phase / issue:** P27 (the release), S8; P24 dropped, P25 and P19 done
 - **What:** version 2.0.0 in package.json, the desktop app (tauri.conf.json, Cargo.toml, Cargo.lock) and CHANGELOG
