@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — The pen's point cap, after review
+- **Phase / issue:** — a small improvement after 2.0, no phase; follows "A pen while presenting"
+- **What:** each slide's ink keeps a running count of its points instead of adding up every stroke on each move,
+  and the 20,000-point cap is checked for every coalesced point, so a burst from a stylus can't go past it. STATE
+  says the pen is in the PR to main and that Snowlog takes it in its next engine update.
+- **Why:** the security review's two Lows (2026-12-05) and the architecture review's note on STATE.
+- **Rejected:** a phase and ROADMAP row for the pen (after 2.0 only fixes and small improvements, without phases).
+- **Files:** js/editor.js, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** fix: count the pen's points as they come and cap them inside the coalesced loop
+- **Tested:** `npm test` 81; e2e 38 in Chrome; Semgrep clean.
+- **Pending:** the owner tries the pen on a tablet with a stylus.
+
 ## 2026-12-05 — A pen while presenting
 - **Phase / issue:** — a small improvement after 2.0, no phase (ROADMAP: "after 2.0 only fixes and small
   improvements"); owner's request: "the laser fades; with a tablet I want to draw"
