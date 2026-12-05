@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-02
+Last updated: 2026-12-05
 
 ## Where we are
 - **Mode:** full
@@ -13,7 +13,8 @@ Last updated: 2026-12-02
 - **Working branch:** `development`
 
 ## Current work
-- None. bsketch 2.0.0 is out; next changes are fixes and small improvements (2.0.x, 2.x).
+- A pen while presenting (a small improvement for 2.x, no phase): on `development`, in the PR to `main`. The owner
+  tries it on a tablet with a stylus before the merge.
 
 ## Recently done
 - **v2.0.0 released** (2026-12-02), tag on the built commit `4c80720`, with the three apps unsigned and their signed
@@ -72,7 +73,9 @@ Last updated: 2026-12-02
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. Fixes and small improvements as they come (2.0.x).
+1. The owner tries the pen on a tablet with a stylus; then merge and release.
+2. Snowlog takes the pen in its next engine update (`scripts/update-sketch.mjs`, R-004).
+3. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
 - None.

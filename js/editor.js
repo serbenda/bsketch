@@ -1048,6 +1048,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       if (p?.catch) p.catch(() => {});
     } catch { /* full screen refused: present in the window */ }
     ink.clear();
+    inkCount.clear();
     setPresentTool('laser');
     status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
@@ -1059,6 +1060,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     presenting = null;
     laser = [];
     ink.clear();
+    inkCount.clear();
     inkStroke = null;
     clearInterval(timerTick);
     notesView.hidden = true;
@@ -1149,6 +1151,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const INK = '#e61e1e';
   const MAX_INK_POINTS = 20000; // per slide
   const ink = new Map(); // slide index → [{ id, width, points: [{ x, y }] }]
+  const inkCount = new Map(); // slide index → how many points it has, kept as they come
   let inkTool = 'laser';
   let inkStroke = null;
   let penSeen = false; // once a stylus draws, touches are the hand resting on the screen
@@ -1163,14 +1166,19 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     status.textContent = t === 'pen' ? tr('Pen: draw on the slide. C clears it.') : tr('Laser pointer.');
     redraw();
   }
-  const inkPoints = () => (ink.get(presenting.at) || []).reduce((n, st) => n + st.points.length, 0);
+  const inkPoints = () => inkCount.get(presenting.at) || 0;
+  function addInkPoint(e) {
+    inkStroke.points.push(toWorld(e.clientX, e.clientY));
+    inkCount.set(presenting.at, inkPoints() + 1);
+  }
   function inkDown(ev) {
     if (ev.button > 0) return;
     if (ev.pointerType === 'pen') penSeen = true;
     else if (ev.pointerType === 'touch' && penSeen) return;
     if (inkPoints() >= MAX_INK_POINTS) return;
     canvas.setPointerCapture?.(ev.pointerId);
-    inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [toWorld(ev.clientX, ev.clientY)] };
+    inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [] };
+    addInkPoint(ev);
     if (!ink.has(presenting.at)) ink.set(presenting.at, []);
     ink.get(presenting.at).push(inkStroke);
     redraw();
@@ -1179,8 +1187,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (!inkStroke || inkStroke.id !== ev.pointerId) return;
     // A stylus sends many more points than there are frames: all of them, for a smooth line.
     const events = ev.getCoalescedEvents?.() || [];
-    for (const e of events.length ? events : [ev]) inkStroke.points.push(toWorld(e.clientX, e.clientY));
-    if (inkPoints() >= MAX_INK_POINTS) inkStroke = null;
+    for (const e of events.length ? events : [ev]) {
+      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; break; }
+      addInkPoint(e);
+    }
     redraw();
   }
   function inkUp(ev) {
@@ -1189,6 +1199,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function clearInk() {
     if (!presenting) return;
     ink.delete(presenting.at);
+    inkCount.delete(presenting.at);
     inkStroke = null;
     redraw();
   }
