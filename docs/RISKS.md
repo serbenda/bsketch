@@ -10,7 +10,7 @@
 | R-003 | The Linux AppImage bundles its own WebKitGTK, which doesn't update with the system | Medium | Medium | OPEN | Rebuild on every release; Dependabot keeps the Tauri crates current | — |
 | R-004 | Snowlog's copy of the engine drifts from sketch | Low | Medium | MITIGATED | `scripts/update-sketch.mjs` in Snowlog copies a given commit; updated in Snowlog's own migration with the new file names | P01 |
 | R-005 | The browser storage is the only copy of an unsaved drawing | Low | Low | MITIGATED | "Save" downloads a `.sketch` file; the e2e checks the old storage key is migrated, not lost | P01 |
-| R-006 | bsketch shares its origin (`bendi.dev`) with the rest of the site: a compromised page elsewhere on it could read the drawings kept in the browser or put scripts in the offline cache | Medium | Low | MITIGATED | bsketch has its own origin, https://bsketch.bendi.dev (bendi.dev/bsketch and the GitHub Pages address redirect to it), so no other page of the site shares its storage or offline cache. HTTPS must be enforced in Pages' settings (owner) | P25 |
+| R-006 | bsketch shares its origin (`bendi.dev`) with the rest of the site: a compromised page elsewhere on it could read the drawings kept in the browser or put scripts in the offline cache | Medium | Low | MITIGATED | bsketch has its own origin, https://bsketch.bendi.dev (bendi.dev/bsketch and the GitHub Pages address redirect to it), so no other page of the site shares its storage or offline cache. HTTPS enforced in Pages (owner, 2026-12-02) | P25 |
 
 ## How to use it
 - Any phase that touches data, authentication, dependencies or deployment reviews this table.

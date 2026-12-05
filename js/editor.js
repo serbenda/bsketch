@@ -37,6 +37,8 @@ const ICONS = {
   present: 'M3 4h18v12H3z M12 16v4 M8 20h8 M10 8l4 2-4 2z',
   prev: 'M15 6l-6 6 6 6',
   notes: 'M5 5h14 M5 10h14 M5 15h9 M5 20h6',
+  laser: 'M4 20l9-9 M16 8a2 2 0 1 0 0-.01 M16 2v2 M22 8h-2 M20.2 3.8l-1.4 1.4',
+  pen: 'M4 20l1-4L16 5l3 3L8 19z M14 7l3 3',
   next: 'M9 6l6 6-6 6',
   front: 'M8 8h12v12H8z M4 4h10v2 M4 4v10h2',
   back: 'M4 4h12v12H4z M18 8h2v12H8v-2',
@@ -250,12 +252,17 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const notesView = ui('div', { class: 'sk-panel sk-notesview', 'aria-label': 'Speaker notes', 'aria-live': 'polite', hidden: true });
   const presentTimer = ui('span', { class: 'sk-timer', 'aria-label': 'Time presenting' }, '0:00');
   const slideCount = ui('span', { class: 'sk-slidecount', 'aria-live': 'polite' });
+  // While presenting, the pointer is a laser (it fades) or a pen (its ink stays on the slide until cleared).
+  const laserBtn = btn('laser', 'Laser pointer (L)', () => setPresentTool('laser'));
+  const penBtn = btn('pen', 'Pen: draw on the slide (P)', () => setPresentTool('pen'));
+  const clearInkBtn = btn('eraser', 'Clear the drawing on this slide (C)', () => clearInk());
   const presentBar = ui('div', { class: 'sk-group sk-present', role: 'toolbar', 'aria-label': 'Presentation', hidden: true },
     btn('prev', 'Previous slide (←)', () => goSlide(-1)),
     slideCount,
     btn('next', 'Next slide (→)', () => goSlide(1)),
     presentTimer,
     btn('notes', 'Speaker notes (N)', () => toggleNotes()),
+    laserBtn, penBtn, clearInkBtn,
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
   const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
   if (readOnly) root.append(stage);
@@ -409,6 +416,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const flowing = !stillMotion.matches && hasFlow(hidden.elements);
     paintScene(ctx, hidden, { view, width: r.width, height: r.height, background: false, imageFilter: inverted ? 'hue-rotate(180deg) invert(100%)' : '', time: flowing ? performance.now() : 0, hideFrames: !!presenting });
     if (presenting) {
+      paintInk();
       paintLaser();
       zoomLabel.textContent = `${Math.round(view.zoom * 100)} %`;
       return;
@@ -1039,7 +1047,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       const p = root.requestFullscreen?.();
       if (p?.catch) p.catch(() => {});
     } catch { /* full screen refused: present in the window */ }
-    status.textContent = tr('Presenting. Arrow keys move through the slides; Escape ends.');
+    ink.clear();
+    inkCount.clear();
+    setPresentTool('laser');
+    status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
     root.focus();
   }
@@ -1048,6 +1059,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const back = presenting;
     presenting = null;
     laser = [];
+    ink.clear();
+    inkCount.clear();
+    inkStroke = null;
     clearInterval(timerTick);
     notesView.hidden = true;
     root.classList.remove('sk-presenting');
@@ -1070,6 +1084,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const n = presenting.slides.length;
     presenting.at = to ?? Math.max(0, Math.min(n - 1, presenting.at + d));
     laser = [];
+    inkStroke = null;
     showSlide();
   }
   function presentKey(ev) {
@@ -1080,6 +1095,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     else if (k === 'Home') goSlide(0, 0);
     else if (k === 'End') goSlide(0, presenting.slides.length - 1);
     else if (k === 'n' || k === 'N') toggleNotes();
+    else if (k === 'p' || k === 'P') setPresentTool('pen');
+    else if (k === 'l' || k === 'L') setPresentTool('laser');
+    else if (k === 'c' || k === 'C') clearInk();
     else return;
     ev.preventDefault();
   }
@@ -1126,6 +1144,86 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     ctx.fill();
     ctx.restore();
     if (!laserTimer) laserTimer = setTimeout(() => { laserTimer = 0; if (alive) redraw(); }, 30);
+  }
+
+  // The pen: ink on the slide while presenting, with a finger, a stylus or the mouse. Each slide keeps its own until
+  // it is cleared; it is never saved in the drawing, and it goes when the presentation ends.
+  const INK = '#e61e1e';
+  const MAX_INK_POINTS = 20000; // per slide
+  const ink = new Map(); // slide index → [{ id, width, points: [{ x, y }] }]
+  const inkCount = new Map(); // slide index → how many points it has, kept as they come
+  let inkTool = 'laser';
+  let inkStroke = null;
+  let penSeen = false; // once a stylus draws, touches are the hand resting on the screen
+  function setPresentTool(t) {
+    inkTool = t;
+    laserBtn.setAttribute('aria-pressed', String(t === 'laser'));
+    penBtn.setAttribute('aria-pressed', String(t === 'pen'));
+    laser = [];
+    inkStroke = null;
+    if (!presenting) return;
+    canvas.style.cursor = t === 'pen' ? 'crosshair' : 'none';
+    status.textContent = t === 'pen' ? tr('Pen: draw on the slide. C clears it.') : tr('Laser pointer.');
+    redraw();
+  }
+  const inkPoints = () => inkCount.get(presenting.at) || 0;
+  function addInkPoint(e) {
+    inkStroke.points.push(toWorld(e.clientX, e.clientY));
+    inkCount.set(presenting.at, inkPoints() + 1);
+  }
+  function inkDown(ev) {
+    if (ev.button > 0) return;
+    if (ev.pointerType === 'pen') penSeen = true;
+    else if (ev.pointerType === 'touch' && penSeen) return;
+    if (inkPoints() >= MAX_INK_POINTS) return;
+    canvas.setPointerCapture?.(ev.pointerId);
+    inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [] };
+    addInkPoint(ev);
+    if (!ink.has(presenting.at)) ink.set(presenting.at, []);
+    ink.get(presenting.at).push(inkStroke);
+    redraw();
+  }
+  function inkMove(ev) {
+    if (!inkStroke || inkStroke.id !== ev.pointerId) return;
+    // A stylus sends many more points than there are frames: all of them, for a smooth line.
+    const events = ev.getCoalescedEvents?.() || [];
+    for (const e of events.length ? events : [ev]) {
+      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; break; }
+      addInkPoint(e);
+    }
+    redraw();
+  }
+  function inkUp(ev) {
+    if (inkStroke?.id === ev.pointerId) inkStroke = null;
+  }
+  function clearInk() {
+    if (!presenting) return;
+    ink.delete(presenting.at);
+    inkCount.delete(presenting.at);
+    inkStroke = null;
+    redraw();
+  }
+  function paintInk() {
+    const strokes = ink.get(presenting.at);
+    if (!strokes?.length) return;
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.zoom, view.zoom);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    for (const st of strokes) {
+      const pts = st.points;
+      ctx.lineWidth = st.width;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y); // a dot
+      // Through the middle of each pair of points: a smooth line, not a polygon.
+      for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+      if (pts.length > 1) ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // --- Search ---
@@ -1477,7 +1575,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', rot: 'grab', p0: 'move', p1: 'move', mid: 'grab' };
 
   canvas.addEventListener('pointerdown', (ev) => {
-    if (presenting) { laserAt(ev); return; } // presenting: the pointer is a laser, nothing changes
+    // Presenting: the pointer is a laser or a pen; the drawing itself never changes.
+    if (presenting) { if (inkTool === 'pen') inkDown(ev); else laserAt(ev); return; }
     if (ev.button === 2) return; // the context menu, not a tool
     if (pointers.size >= 2) return; // a third finger changes nothing
     if (tool !== 'text') root.focus({ preventScroll: true });
@@ -1590,7 +1689,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   canvas.addEventListener('pointermove', (ev) => {
-    if (presenting) { laserAt(ev); return; }
+    if (presenting) { if (inkTool === 'pen') inkMove(ev); else laserAt(ev); return; }
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (!action) {
       if (tool === 'select') {
@@ -1729,6 +1828,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   });
 
   function endPointer(ev) {
+    if (presenting) { inkUp(ev); return; }
     pointers.delete(ev.pointerId);
     if (!action) return;
     if (action.kind === 'pinch') {

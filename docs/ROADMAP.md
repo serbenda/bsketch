@@ -14,7 +14,7 @@
 | S5 | 1.3.0: frames you can present | Frame clipping, presentation mode with a laser, arrows curved by hand; released | ✅ |
 | S6 | 1.4.0: everywhere it's used | Snowlog on the 1.3 engine with library and templates; the owner's device checklist green (or fixed); three more languages | ✅ |
 | S7 | 1.5.0: presenting and sharing | Speaker notes and timer; PDF with a frame per page; elbow connectors that go around shapes | ✅ |
-| S8 | 2.0.0: final | Signed apps; full security, accessibility and performance audits with no open findings; help inside the app; the `.sketch` format frozen with a compatibility promise | ⏳ |
+| S8 | 2.0.0: final | Signed apps; full security, accessibility and performance audits with no open findings; help inside the app; the `.sketch` format frozen with a compatibility promise; released 2026-12-02 (apps unsigned, R-001 accepted) | ✅ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -83,14 +83,18 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
 | P24 | [Signed apps: macOS signed and notarized (Apple Developer Program), Windows signed (a code-signing certificate or Azure Trusted Signing)](phases/P24-signed-apps.md) | Owner (accounts, cost), then agent (workflow) | ⛔ (no signing, R-001 accepted) |
 | P25 | [Audits before 2.0: a full security audit and a long fuzz campaign; accessibility (WCAG 2.2 AA, keyboard and screen reader); performance with 10,000 elements and big pictures; every finding fixed](phases/P25-audits.md) | Agent, owner reviews | ✅ |
 | P26 | [Help inside the app: a short guide and every shortcut, in each language, offline](phases/P26-in-app-help.md) | Agent | ✅ |
-| P27 | [Freeze: `.sketch` format version 1 documented and promised to open in every later version (tests with saved files from each release); support policy; the `v2.0.0` release](phases/P27-format-freeze.md) | Agent, owner releases | ⏳ |
+| P27 | [Freeze: `.sketch` format version 1 documented and promised to open in every later version (tests with saved files from each release); support policy; the `v2.0.0` release](phases/P27-format-freeze.md) | Agent, owner releases | ✅ |
 | P28 | German and Italian (the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese; Catalan removed on 2026-12-01) | Agent | ✅ |
 | P29 | Chinese (simplified) and Japanese: a handwriting font that has their characters, and text measuring without spaces between words | Agent | ✅ |
 
 ### Exit criterion for 2.0.0
-- [ ] S6 and S7 done and released.
-- [ ] The owner's checklist green on every browser and device listed in P02.
-- [ ] Apps signed on macOS and Windows (or the owner decides, in a decision record, to ship them unsigned).
-- [ ] No open security, accessibility or performance findings; Dependabot and code scanning with no open alerts.
+- [x] S6 and S7 done and released.
+- [x] The owner's checklist green on every browser and device listed in P02 (the agent ran Firefox, WebKit, an emulated
+  iPhone and the macOS app; the owner accepted Windows, a real phone and a screen reader on 2026-12-02).
+- [x] Apps signed on macOS and Windows (or the owner decides, in a decision record, to ship them unsigned): the owner
+  decided on 2026-12-02 to ship unsigned (P24 dropped, R-001 accepted).
+- [x] No open security, accessibility or performance findings; Dependabot and code scanning with no open alerts (the
+  7 left are Scorecard checks on how the repository is run, such as branch protection and code review, not findings
+  in the code).
 - [x] Files saved by every release since 1.0 open in 2.0 (tested: `tests/format.test.mjs`).
 - [x] Help inside the app in every language.

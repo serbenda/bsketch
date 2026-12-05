@@ -16,6 +16,37 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — The pen's point cap, after review
+- **Phase / issue:** — a small improvement after 2.0, no phase; follows "A pen while presenting"
+- **What:** each slide's ink keeps a running count of its points instead of adding up every stroke on each move,
+  and the 20,000-point cap is checked for every coalesced point, so a burst from a stylus can't go past it. STATE
+  says the pen is in the PR to main and that Snowlog takes it in its next engine update.
+- **Why:** the security review's two Lows (2026-12-05) and the architecture review's note on STATE.
+- **Rejected:** a phase and ROADMAP row for the pen (after 2.0 only fixes and small improvements, without phases).
+- **Files:** js/editor.js, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** fix: count the pen's points as they come and cap them inside the coalesced loop
+- **Tested:** `npm test` 81; e2e 38 in Chrome; Semgrep clean.
+- **Pending:** the owner tries the pen on a tablet with a stylus.
+
+## 2026-12-05 — A pen while presenting
+- **Phase / issue:** — a small improvement after 2.0, no phase (ROADMAP: "after 2.0 only fixes and small
+  improvements"); owner's request: "the laser fades; with a tablet I want to draw"
+- **What:** the presentation bar gets a laser button, a pen button and "clear the drawing on this slide" (keys L, P,
+  C). The pen draws red ink with a finger, a stylus (every coalesced point, so lines are smooth) or the mouse; each
+  slide keeps its own ink until cleared; it is never written into the drawing and goes when the presentation ends.
+  Once a stylus has drawn, touches are ignored (the hand resting on the screen). At most 20,000 points per slide,
+  counted as they come and checked for every coalesced point.
+  The help's presentation keys and the status line say so, in every language.
+- **Why:** the owner chose ink that stays on the slide and isn't saved (2026-12-05).
+- **Rejected:** saving the strokes into the drawing as pencil elements (the owner preferred the slide-only ink);
+  colours and widths for the pen (one red, as the laser, until someone asks).
+- **Files:** js/editor.js, js/i18n.js, index.html, sw.js (cache version), tests/e2e/editor.e2e.mjs, README.md,
+  CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** feat: a pen to draw on the slide while presenting
+- **Tested:** `npm test` 81; e2e 38 in Chrome (new: the pen's ink stays after the laser would fade, C and the button
+  clear it, nothing goes into the drawing, a new presentation starts clean); checked by hand in the browser.
+- **Pending:** the owner tries it on a tablet with a stylus; Snowlog takes it in its next engine update (R-004).
+
 ## 2026-12-02 — bsketch 2.0.0
 - **Phase / issue:** P27 (the release), S8; P24 dropped, P25 and P19 done
 - **What:** version 2.0.0 in package.json, the desktop app (tauri.conf.json, Cargo.toml, Cargo.lock) and CHANGELOG

@@ -1067,6 +1067,53 @@ test('presentation mode: frames one by one, the laser changes nothing, Escape pu
   }
 });
 
+test('presenting with the pen: ink stays on the slide until cleared, and never goes into the drawing', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.press('r');
+    await page.drag(at(-60, -60), at(60, -20));
+    await page.press('Escape');
+    const before = await scene(page);
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    const pressed = (label) => page.eval(`document.querySelector('.sk-present [aria-label^="${label}"]').getAttribute('aria-pressed')`);
+    assert.equal(await pressed('Laser pointer'), 'true', 'the laser by default');
+    // The canvas is painted on the next frame: wait for two before reading it.
+    const px = (x, y) => page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.querySelector('.sk-canvas'); const r = c.getBoundingClientRect(); const k = c.width / r.width; const p = c.getContext('2d').getImageData(Math.round((r.width / 2 + ${x}) * k), Math.round((r.height / 2 + ${y}) * k), 1, 1).data; done([p[0], p[1], p[2]]); })))`);
+    const red = ([r, g, b]) => r > 180 && g < 110 && b < 110;
+    // P: the pen. A stroke stays (the laser would fade).
+    await page.press('p');
+    assert.equal(await pressed('Pen'), 'true');
+    const at2 = await screen(page);
+    await page.drag(at2(-80, 80), at2(80, 80));
+    await new Promise((r) => setTimeout(r, 1200)); // longer than the laser lasts
+    assert.ok(red(await px(0, 80)), `the ink is still there: ${await px(0, 80)}`);
+    assert.deepEqual((await scene(page)).elements, before.elements, 'the drawing did not change');
+    // C clears it; the button does too.
+    await page.press('c');
+    assert.ok(!red(await px(0, 80)), 'cleared');
+    await page.drag(at2(-80, 80), at2(80, 80));
+    assert.ok(red(await px(0, 80)));
+    await page.click('.sk-present [aria-label="Clear the drawing on this slide"]');
+    assert.ok(!red(await px(0, 80)), 'cleared with the button');
+    // Ink left on the slide goes when the presentation ends.
+    await page.drag(at2(-80, 80), at2(80, 80));
+    await page.press('l');
+    assert.equal(await pressed('Laser pointer'), 'true');
+    await page.press('Escape');
+    assert.deepEqual((await scene(page)).elements, before.elements, 'nothing went into the drawing');
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    assert.ok(!red(await px(0, 80)), 'a new presentation starts clean');
+    await page.press('Escape');
+    assert.deepEqual(page.errors.filter((e) => !e.includes('willReadFrequently')), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('bend an arrow by dragging its middle; back near the line it is straight again', { skip }, async () => {
   const page = await browser.newPage();
   try {

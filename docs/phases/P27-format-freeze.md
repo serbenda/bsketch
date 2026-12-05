@@ -1,9 +1,9 @@
 # P27 — The `.sketch` format frozen, and 2.0.0
 
 - **Stage:** S8
-- **Status:** ⏳ the version PR (2.0.0) is open; the owner releases it
+- **Status:** ✅ done; v2.0.0 released 2026-12-02
 - **Issue:** —
-- **Dates:** 2026-11-21 → —
+- **Dates:** 2026-11-21 → 2026-12-02
 - **Owner approvals:** 2026-11-20 the road to 2.0; 2026-11-21 "Sí, empieza S8"
 
 ## Goal
@@ -30,7 +30,7 @@ release saved is tested, and the rules for changing it later are fixed.
 - [x] Dropping a field the format holds makes the tests fail (checked by removing `rounded` from the reader).
 - [x] `docs/FORMAT.md` documents every field; a test checks it.
 - [x] `npm test` passes.
-- [ ] The `v2.0.0` release (owner).
+- [x] The `v2.0.0` release (owner, 2026-12-02).
 
 ## Security impact
 - None: tests, documentation and a script that runs only on the owner's machine (git worktrees of release commits).
@@ -43,4 +43,5 @@ release saved is tested, and the rules for changing it later are fixed.
 - **What was left out and why:** as in *Out*.
 - **Lessons learned:** a fixture must be made by the old engine itself (its own parse and save), not written by
   hand: 1.0.0, for instance, dropped frames and pictures it did not know.
-- **PR:** see the development → main PR.
+- **PR:** #48 (version 2.0.0); released as `v2.0.0` on the built commit `4c80720`, with the three apps and their
+  signed provenance.
