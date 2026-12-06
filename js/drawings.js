@@ -77,6 +77,8 @@ export async function migrate(storage, store, idx, recoveredName = 'Recovered') 
       const kept = await store.get(d.id);
       if (kept === null) {
         await store.set(d.id, raw);
+      } else if (kept !== raw && await anyHolds(store, idx, raw)) {
+        // Already recovered on an earlier start (the key couldn't be removed then): nothing to add.
       } else if (kept !== raw && idx.list.length < MAX_DRAWINGS) {
         const id = newId();
         await store.set(id, raw);
@@ -92,6 +94,11 @@ export async function migrate(storage, store, idx, recoveredName = 'Recovered') 
     storage.removeItem(CURRENT_KEY);
     storage.removeItem(OLD_KEY);
   }
+}
+
+async function anyHolds(store, idx, text) {
+  for (const d of idx.list) if ((await store.get(d.id)) === text) return true;
+  return false;
 }
 
 // Scenes in the store that the index doesn't list (a list lost to a broken write, another tab's drawing) come back

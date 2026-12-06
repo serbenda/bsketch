@@ -92,24 +92,21 @@ const bytesOf = (b64, max) => {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 };
-// The width and height a picture's header declares (PNG, GIF, WebP, JPEG), or null if they can't be read.
+// The width and height a picture declares (PNG, GIF, WebP, JPEG), or null if they can't be read. The format comes from
+// the bytes, not the data: URL's label, because browsers decode by the bytes too. For a GIF, the largest of its
+// screen and frames (a frame may be bigger than the screen it claims).
 export function imagePixels(data) {
   if (!isImageData(data)) return null;
-  const type = data.slice(11, data.indexOf(';'));
   const b64 = data.slice(data.indexOf(',') + 1);
   try {
-    if (type === 'png') {
-      const b = bytesOf(b64, 24);
-      if (b.length < 24 || b[0] !== 0x89 || b[1] !== 0x50) return null;
-      return { w: ((b[16] << 24) >>> 0) + (b[17] << 16) + (b[18] << 8) + b[19], h: ((b[20] << 24) >>> 0) + (b[21] << 16) + (b[22] << 8) + b[23] };
+    const head = bytesOf(b64, 32);
+    if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+      if (head.length < 24) return null;
+      return { w: ((head[16] << 24) >>> 0) + (head[17] << 16) + (head[18] << 8) + head[19], h: ((head[20] << 24) >>> 0) + (head[21] << 16) + (head[22] << 8) + head[23] };
     }
-    if (type === 'gif') {
-      const b = bytesOf(b64, 10);
-      if (b.length < 10 || b[0] !== 0x47) return null;
-      return { w: b[6] | (b[7] << 8), h: b[8] | (b[9] << 8) };
-    }
-    if (type === 'webp') {
-      const b = bytesOf(b64, 30);
+    if (head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x38) return gifPixels(bytesOf(b64, b64.length));
+    if (head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 && head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50) {
+      const b = head;
       if (b.length < 30) return null;
       const tag = String.fromCharCode(b[12], b[13], b[14], b[15]);
       if (tag === 'VP8 ') return { w: (b[26] | (b[27] << 8)) & 0x3fff, h: (b[28] | (b[29] << 8)) & 0x3fff };
@@ -117,26 +114,58 @@ export function imagePixels(data) {
       if (tag === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
       return null;
     }
-    // JPEG: the size is in the first start-of-frame marker, after any number of other segments.
-    const b = bytesOf(b64, b64.length);
-    if (b[0] !== 0xff || b[1] !== 0xd8) return null;
-    let i = 2;
-    while (i + 9 < b.length) {
-      if (b[i] !== 0xff) return null;
-      const m = b[i + 1];
-      if (m === 0xff) { i += 1; continue; }
-      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
-      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] };
-      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
-    }
+    if (head[0] === 0xff && head[1] === 0xd8) return jpegPixels(bytesOf(b64, b64.length));
     return null;
   } catch {
     return null;
   }
 }
-const tooManyPixels = (data) => {
+// JPEG: the size is in the first start-of-frame marker, after any number of other segments. Bytes that aren't a
+// marker where one should start make the size unreadable (null), which an incoming picture can't pass.
+function jpegPixels(b) {
+  let i = 2;
+  while (i + 8 < b.length) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i += 1; continue; }
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] };
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return null;
+}
+// GIF: the logical screen, then every image descriptor (0x2C), skipping colour tables and extension blocks.
+function gifPixels(b) {
+  if (b.length < 13) return null;
+  let w = b[6] | (b[7] << 8);
+  let h = b[8] | (b[9] << 8);
+  let i = 13;
+  if (b[10] & 0x80) i += 3 * (2 << (b[10] & 7));
+  const skipBlocks = () => {
+    while (i < b.length && b[i] !== 0) i += b[i] + 1;
+    i += 1;
+  };
+  while (i < b.length) {
+    const t = b[i];
+    if (t === 0x3b) break;
+    if (t === 0x21) { i += 2; skipBlocks(); continue; }
+    if (t !== 0x2c || i + 10 > b.length) return null;
+    w = Math.max(w, (b[i + 1] | (b[i + 2] << 8)) + (b[i + 5] | (b[i + 6] << 8)));
+    h = Math.max(h, (b[i + 3] | (b[i + 4] << 8)) + (b[i + 7] | (b[i + 8] << 8)));
+    const flags = b[i + 9];
+    i += 10;
+    if (flags & 0x80) i += 3 * (2 << (flags & 7));
+    i += 1; // LZW minimum code size
+    skipBlocks();
+  }
+  return { w, h };
+}
+// All the pictures that come in with one drawing or one library may add up to this many pixels.
+export const MAX_SCENE_PIXELS = 150e6;
+// Pixels of an incoming picture, or Infinity when its size can't be read (refused: it might be anything).
+const pixelsOf = (data) => {
   const p = imagePixels(data);
-  return !!p && p.w * p.h > MAX_IMAGE_PIXELS;
+  return p ? p.w * p.h : Infinity;
 };
 
 // The files a list of elements uses, taken from `files` (nothing else is kept).
@@ -148,7 +177,7 @@ export function filesFor(elements, files) {
 
 // Validated files from a file or storage: known ids, data: URLs of allowed types, within the limits. Incoming
 // files (not storage) also refuse pictures that declare too many pixels.
-function cleanFiles(raw, incoming = false) {
+function cleanFiles(raw, incoming = false, budget = { pixels: 0 }) {
   const out = [];
   if (!raw || typeof raw !== 'object') return {};
   let total = 0;
@@ -157,7 +186,11 @@ function cleanFiles(raw, incoming = false) {
     if (n >= MAX_FILES) break;
     const data = typeof v === 'string' ? v : v?.dataURL; // ours, or Excalidraw's { mimeType, dataURL }
     if (!ref(id) || UNSAFE_KEYS.has(id) || !isImageData(data) || total + data.length > MAX_FILES_CHARS) continue;
-    if (incoming && tooManyPixels(data)) continue;
+    if (incoming) {
+      const px = pixelsOf(data);
+      if (px > MAX_IMAGE_PIXELS || budget.pixels + px > MAX_SCENE_PIXELS) continue;
+      budget.pixels += px;
+    }
     out.push([id, data]);
     total += data.length;
     n += 1;
@@ -1170,14 +1203,16 @@ export function parseScene(text, { incoming = false } = {}) {
 function uniqueIds(elements) {
   const all = new Set(elements.map((e) => e.id));
   const seen = new Set();
+  const next = new Map(); // base → the next number to try, so 20,000 copies of one id stay linear
   for (const e of elements) {
     if (!seen.has(e.id)) {
       seen.add(e.id);
       continue;
     }
     const base = e.id.slice(0, 56);
-    let k = 2;
+    let k = next.get(base) ?? 2;
     while (all.has(`${base}~${k}`)) k += 1;
+    next.set(base, k + 1);
     e.id = `${base}~${k}`;
     all.add(e.id);
     seen.add(e.id);
@@ -1186,15 +1221,15 @@ function uniqueIds(elements) {
 }
 
 // A scene from already parsed JSON (checked like a file).
-function sceneFrom(data, incoming = false) {
-  if (data?.type === 'excalidraw') return fromExcalidraw(data, { incoming });
+function sceneFrom(data, incoming = false, budget = { pixels: 0 }) {
+  if (data?.type === 'excalidraw') return fromExcalidraw(data, { incoming, budget });
   if (data?.type !== FORMAT || !Array.isArray(data.elements)) throw new Error('bad_file');
   return withFiles({
     type: FORMAT,
     version: VERSION,
     background: color(data.background, '#ffffff'),
     elements: uniqueIds(data.elements.slice(0, 20000).map(cleanElement).filter(Boolean)),
-  }, cleanFiles(data.files, incoming));
+  }, cleanFiles(data.files, incoming, budget));
 }
 
 // Keeps the pictures the elements use; a picture element whose file is missing or refused is dropped.
@@ -1225,7 +1260,7 @@ function excalidrawHeads(e) {
 }
 
 // The .excalidraw format (public JSON): the types and styles with an equivalent are translated.
-export function fromExcalidraw(data, { incoming = false } = {}) {
+export function fromExcalidraw(data, { incoming = false, budget = { pixels: 0 } } = {}) {
   const map = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', freedraw: 'draw', text: 'text', image: 'image', frame: 'frame', magicframe: 'frame' };
   const elements = [];
   for (const e of Array.isArray(data.elements) ? data.elements.slice(0, 20000) : []) {
@@ -1265,7 +1300,7 @@ export function fromExcalidraw(data, { incoming = false } = {}) {
     });
     if (el) elements.push(el);
   }
-  return withFiles({ type: FORMAT, version: VERSION, background: color(data.appState?.viewBackgroundColor, '#ffffff'), elements: uniqueIds(elements) }, cleanFiles(data.files, incoming));
+  return withFiles({ type: FORMAT, version: VERSION, background: color(data.appState?.viewBackgroundColor, '#ffffff'), elements: uniqueIds(elements) }, cleanFiles(data.files, incoming, budget));
 }
 
 // A scene in the .excalidraw format, to open it in Excalidraw. Hand, Normal and Code become Excalidraw's handwriting,
@@ -1479,12 +1514,13 @@ export function parseLibrary(text, { incoming = false } = {}) {
     throw new Error('bad_file');
   }
   let raw;
+  const budget = { pixels: 0 }; // one pixel budget for the whole incoming library
   if (data?.type === LIBRARY_FORMAT && Array.isArray(data.items)) {
     raw = data.items.map((it) => ({ name: it?.name, scene: { type: FORMAT, elements: Array.isArray(it?.elements) ? it.elements : [], files: it?.files } }));
   } else if (data?.type === 'excalidrawlib' && (Array.isArray(data.libraryItems) || Array.isArray(data.library))) {
     const list = Array.isArray(data.libraryItems) ? data.libraryItems.map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.map((els) => ({ elements: els }));
     // The pictures are shared by every item: checked once, and each item keeps only the ones it uses.
-    const files = cleanFiles(data.files, incoming);
+    const files = cleanFiles(data.files, incoming, budget);
     raw = list.map((it) => ({ name: it.name, scene: { type: 'excalidraw', elements: Array.isArray(it.elements) ? it.elements : [], files } }));
   } else {
     throw new Error('bad_file');
@@ -1495,7 +1531,8 @@ export function parseLibrary(text, { incoming = false } = {}) {
   for (const r of raw.slice(0, MAX_LIBRARY_ITEMS)) {
     let s;
     try {
-      s = sceneFrom(r.scene, incoming);
+      // Excalidraw's shared pictures were counted once above; ours are counted per item.
+      s = sceneFrom(r.scene, incoming, r.scene.type === 'excalidraw' ? { pixels: -Infinity } : budget);
     } catch {
       continue;
     }

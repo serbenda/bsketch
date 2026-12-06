@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P30 after its security review
+- **Phase / issue:** [P30](phases/P30-audit-fixes.md)
+- **What:** the security review of P30 found four Medium issues, now fixed: renaming 20,000 copies of one id took
+  7.7 s (now linear, with a map of the next number per id); the picture check trusted the data: URL's label and let
+  unreadable sizes through (now the format comes from the bytes, an unreadable size is refused when it comes in, and
+  a GIF's frames are measured too); many pictures under the limit could still add up (now 150 MP per incoming
+  drawing or library); a library could still be cut on its next load (now an add or import that wouldn't read back
+  whole is refused). Also: a "Recovered" copy isn't made twice; the banner says the damaged drawing isn't shown.
+- **Why:** the review's findings on the first P30 commit.
+- **Rejected:** skipping the size check for stored libraries (refusing what doesn't fit at write time keeps the
+  limits in one place).
+- **Files:** js/scene.js, js/editor.js, js/drawings.js, js/app.js, js/i18n.js, tests/scene.test.mjs,
+  docs/THREAT_MODEL.md, docs/phases/P30-audit-fixes.md
+- **Commits:** fix: P30 review — linear id renaming, pictures judged by their bytes, pixel totals, libraries that fit
+- **Tested:** `npm test` 90 (3 new for the review); `npm run test:e2e` 39 in Chrome.
+- **Pending:** Codex's review on the owner's Mac.
+
 ## 2026-12-06 — P30: never lose a drawing, and files that can't freeze the app
 - **Phase / issue:** [P30](phases/P30-audit-fixes.md) — the verified findings of the 2026-12-05 audit
 - **What:**

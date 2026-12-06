@@ -162,7 +162,7 @@ async function showActive() {
     editor.setReadOnly(!!damaged);
     if (got.damaged !== undefined) {
       const text = got.damaged;
-      showBanner(t('This drawing could not be read. It is shown as it is and nothing in it is changed.'), [
+      showBanner(t('This drawing could not be read, so it is not shown. Nothing in it is changed.'), [
         [t('Download the damaged file'), () => download(text, `${fileName()}-damaged.sketch`, 'application/json')],
         [t('New drawing'), () => newDrawing()],
       ]);

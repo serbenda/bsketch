@@ -868,6 +868,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     onNotice(tr('The library could not be read, so it is left as it is.'));
     return true;
   }
+  // True if `list` reads back whole once saved (pictures and size within a library's limits): what doesn't is never
+  // saved, so a library is never cut on its next load.
+  const fitsLibrary = (list) => E.parseLibrary(E.serializeLibrary(list)).length === list.length;
   async function saveLibrary() {
     if (libBroken) return;
     try {
@@ -926,7 +929,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (libraryLocked()) return;
     if (libItems.length >= E.MAX_LIBRARY_ITEMS) return onNotice(tr('The library is full: remove something first.'));
     const elements = structuredClone(s);
-    libItems = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    const added = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    if (!fitsLibrary(added)) return onNotice(tr('That does not fit in the library: remove something first.'));
+    libItems = added;
     renderLibrary();
     await saveLibrary();
   }
@@ -974,7 +979,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     }
     await loadLibrary();
     if (libraryLocked()) return;
-    libItems = [...items, ...libItems].slice(0, E.MAX_LIBRARY_ITEMS);
+    const merged = [...items, ...libItems].slice(0, E.MAX_LIBRARY_ITEMS);
+    if (!fitsLibrary(merged)) return onNotice(tr('That does not fit in the library: remove something first.'));
+    libItems = merged;
     renderLibrary();
     await saveLibrary();
     onNotice(tr('Added to the library: {n}.').replace('{n}', items.length));

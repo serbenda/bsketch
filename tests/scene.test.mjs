@@ -967,3 +967,50 @@ test('audit: an IndexedDB that opens after the wait is closed, and the visit use
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(closed, 'the late one is closed');
 });
+
+test('audit review: 20,000 copies of one id are renamed in linear time', () => {
+  const els = Array.from({ length: 20000 }, (_, i) => ({ id: 'a', type: 'rectangle', x: i, y: 0, w: 1, h: 1, seed: i }));
+  const t0 = Date.now();
+  const s = E.parseScene(JSON.stringify({ type: 'sketch', version: 1, elements: els }));
+  assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+  assert.equal(new Set(s.elements.map((e) => e.id)).size, 20000);
+});
+
+test('audit review: an incoming picture is judged by its bytes, an unreadable one is refused, and a drawing has a pixel total', () => {
+  const huge = pngOf(30000, 30000);
+  const bytes = huge.slice(huge.indexOf(',') + 1);
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Array(14).fill(0), 0xff, 0xc0, 0, 17, 8, 0x75, 0x30, 0x75, 0x30, 3, ...Array(9).fill(0), 0xff, 0xd9]).toString('base64');
+  // JPEG bytes labelled as PNG: the bytes decide.
+  assert.deepEqual(E.imagePixels(`data:image/png;base64,${jpegBytes}`), { w: 30000, h: 30000 });
+  assert.deepEqual(E.imagePixels(`data:image/jpeg;base64,${bytes}`), { w: 30000, h: 30000 });
+  // A junk byte where a JPEG segment should start: unreadable, so an incoming copy is refused (a stored one is kept).
+  const junk = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0x00, 0xff, 0xc0, 0, 17, 8, 0, 10, 0, 10, 3, ...Array(9).fill(0)]).toString('base64')}`;
+  assert.equal(E.imagePixels(junk), null);
+  assert.equal(E.parseScene(withPicture(junk), { incoming: true }).elements.length, 0);
+  assert.equal(E.parseScene(withPicture(junk)).elements.length, 1);
+  // A GIF whose frame is bigger than the screen it declares.
+  const gif = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 0x30, 0x75, 0x30, 0x75, 0, 2, 2, 0x4c, 1, 0, 0x3b]);
+  assert.deepEqual(E.imagePixels(`data:image/gif;base64,${gif.toString('base64')}`), { w: 30000, h: 30000 });
+  // Many pictures each under the limit: only up to the drawing's total come in.
+  const p40 = pngOf(8000, 5000); // 40 MP each
+  const elements = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, type: 'image', x: i * 20, y: 0, w: 10, h: 10, seed: i, fileId: `f${i}` }));
+  const files = Object.fromEntries(elements.map((e) => [e.fileId, p40]));
+  const s = E.parseScene(JSON.stringify({ type: 'sketch', version: 1, elements, files }), { incoming: true });
+  assert.equal(s.elements.length, Math.floor(E.MAX_SCENE_PIXELS / 40e6));
+});
+
+test('audit review: a localStorage copy already recovered once is not copied again', async () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const one = (n) => E.serializeScene({ ...E.emptyScene(), elements: Array.from({ length: n }, (_, i) => ({ ...E.createElement('rectangle', i, 0), w: 1, h: 1 })) });
+  mem.set(D.INDEX_KEY, JSON.stringify({ active: 'aaaa1', list: [{ id: 'aaaa1', name: 'A' }, { id: 'rrrr9', name: 'Recovered 1' }] }));
+  const idx = D.loadIndex(st);
+  const store = { ...S.memoryStore(), kind: 'indexeddb' };
+  await store.set('aaaa1', one(1));
+  const edited = one(3);
+  await store.set('rrrr9', edited);
+  mem.set(S.itemKey('aaaa1'), edited);
+  await D.migrate(st, store, idx);
+  assert.equal(idx.list.length, 2, 'no second copy');
+  assert.equal(mem.get(S.itemKey('aaaa1')), undefined);
+});

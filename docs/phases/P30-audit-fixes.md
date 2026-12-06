@@ -25,8 +25,8 @@ crafted file or library can't freeze the app or the Snowlog note that embeds it.
   tab closes (`js/store.js:72`).
 - **S1/S2, on incoming content only** The new limits (one element and hachure budget for a whole library; pictures
   over 50 megapixels, read from the PNG, GIF, WebP or JPEG header) apply where content comes in: opening a file,
-  pasting, importing a library. Content already stored is read as before; if it is over a limit it keeps its bytes
-  (pictures show a placeholder) so saving writes them back unchanged. Library thumbnails use a small hatch cap; a
+  pasting, importing a library. Content already stored is read as before and saved back with the same bytes (it is
+  never cut; a stored drawing that still crashes the page is caught by the existing crash guard). Library thumbnails use a small hatch cap; a
   library that crashed the panel is not drawn again.
 - **S3** Excalidraw points capped before they are mapped (`js/scene.js:1177`).
 - **S4** A repeated element id gets a deterministic new id (`<id>~2`, `~3`…) while parsing, so parsing twice gives the
