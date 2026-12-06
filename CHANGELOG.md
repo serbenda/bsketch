@@ -3,6 +3,14 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioned with [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- A drawing that can't be read is no longer shown empty and saved over: it opens read-only, with a way to download it
+  or start a new one. Edits made while the browser was slow to open its storage come back as a "Recovered" drawing.
+- The page asks the browser to keep drawings, and says so when it can only keep them until the tab closes.
+- Crafted files, libraries and pictures can no longer freeze the app: pictures of more than 50 megapixels, more than
+  150 megapixels per drawing, and libraries over 20,000 elements are refused when they come in. Drawings and libraries
+  already stored are read as before.
+
 ### Added
 - **A pen while presenting**, next to the laser pointer: draw on the slide with a finger, a tablet's stylus or the
   mouse (P), and the ink stays until you clear it (C) or the presentation ends. Each slide keeps its own; nothing goes

@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## Where we are
 - **Mode:** full
@@ -17,6 +17,8 @@ Last updated: 2026-12-05
   tries it on a tablet with a stylus before the merge.
 
 ## Recently done
+- [P30](phases/P30-audit-fixes.md): after the 2026-12-05 audit, a drawing that can't be read is never saved over, a
+  slow start loses nothing, and crafted files, libraries or pictures can't freeze the app (PR to `development`).
 - **v2.0.0 released** (2026-12-02), tag on the built commit `4c80720`, with the three apps unsigned and their signed
   provenance (S8; version in PR #48). Own address https://bsketch.bendi.dev/, HTTPS enforced (R-006 mitigated).
 - [P24](phases/P24-signed-apps.md): dropped by the owner ("no puedo firmar"); R-001 accepted.
@@ -73,9 +75,11 @@ Last updated: 2026-12-05
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. The owner tries the pen on a tablet with a stylus; then merge and release.
-2. Snowlog takes the pen in its next engine update (`scripts/update-sketch.mjs`, R-004).
-3. Fixes and small improvements as they come (2.x).
+1. The owner reviews P30 (`fix/audit-hardening` → `development`), ideally with Codex's review too; Snowlog takes the
+   engine in its P29.
+2. The owner tries the pen on a tablet with a stylus; then merge and release.
+3. Snowlog takes the pen in its next engine update (`scripts/update-sketch.mjs`, R-004).
+4. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
 - None.

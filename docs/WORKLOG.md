@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — Close P30
+- **Phase / issue:** [P30](phases/P30-audit-fixes.md)
+- **What:** P30 closed: every acceptance criterion met (tests named in its *Result*), *Result* filled in, ✅ in ROADMAP
+  and the phases index, STATE and CHANGELOG (*Fixed*) updated.
+- **Why:** the owner asked for the PR.
+- **Rejected:** —
+- **Files:** docs/phases/P30-audit-fixes.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md
+- **Commits:** 67ccdf9, 34891a4 (P30); this close.
+- **Tested:** `npm test` 90, `npm run test:e2e` 39 (on 34891a4; nothing but docs changed since).
+- **Pending:** Codex's review on the owner's Mac.
+
 ## 2026-12-06 — P30 after its security review
 - **Phase / issue:** [P30](phases/P30-audit-fixes.md)
 - **What:** the security review of P30 found four Medium issues, now fixed: renaming 20,000 copies of one id took

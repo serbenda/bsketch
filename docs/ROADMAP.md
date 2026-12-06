@@ -103,4 +103,4 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
 
 | Phase | What | Who | Status |
 |---|---|---|---|
-| P30 | [Never lose a drawing; files and libraries that can't freeze the app](phases/P30-audit-fixes.md) (plan awaiting the owner's approval) | Agent | ⬜ |
+| P30 | [Never lose a drawing; files and libraries that can't freeze the app](phases/P30-audit-fixes.md) | Agent | ✅ |

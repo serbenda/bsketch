@@ -1,9 +1,9 @@
 # P30 — After the audit: never lose a drawing, and files that can't freeze the app
 
 - **Stage:** S9
-- **Status:** ⏳ in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-12-06 → —
+- **Dates:** 2026-12-06 → 2026-12-06
 - **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found); 2026-12-06 plan approved ("Empieza ya, Codex revisa después")
 
 ## Goal
@@ -38,24 +38,24 @@ crafted file or library can't freeze the app or the Snowlog note that embeds it.
 - Old tabs still running the previous version can overwrite a damaged drawing; documented, not fixable from here.
 
 ## Acceptance criteria
-- [ ] A damaged stored drawing: the app says so, opens read-only, and the stored text is byte-identical after any
+- [x] A damaged stored drawing: the app says so, opens read-only, and the stored text is byte-identical after any
   click (unit + e2e); a failed IndexedDB read never shows an empty drawing.
-- [ ] A library that fails to load is not overwritten by add/remove (unit).
-- [ ] Two different texts under one id in IndexedDB and localStorage: both survive, the second as "Recovered" (unit).
-- [ ] Memory mode shows the banner; `persist()` is called once (unit with fakes).
-- [ ] Opening a file or library over the limits refuses the excess; a *stored* drawing with a 60 MP picture and a
+- [x] A library that fails to load is not overwritten by add/remove (unit).
+- [x] Two different texts under one id in IndexedDB and localStorage: both survive, the second as "Recovered" (unit).
+- [x] Memory mode shows the banner; `persist()` is called once (unit with fakes).
+- [x] Opening a file or library over the limits refuses the excess; a *stored* drawing with a 60 MP picture and a
   stored library over the budget survive edit + save with their bytes unchanged (unit).
-- [ ] A 50 KB PNG declaring 30,000×30,000 pixels in an opened file is refused; normal pictures still open.
-- [ ] 15 million Excalidraw points don't allocate past the cap.
-- [ ] Engine criteria for Snowlog: parsing is idempotent (same text twice, repeated ids included); a three-way merge
+- [x] A 50 KB PNG declaring 30,000×30,000 pixels in an opened file is refused; normal pictures still open.
+- [x] 15 million Excalidraw points don't allocate past the cap.
+- [x] Engine criteria for Snowlog: parsing is idempotent (same text twice, repeated ids included); a three-way merge
   of identical copies with repeated ids changes nothing; over-limit stored content survives a save round trip.
-- [ ] Every format fixture from earlier releases still opens unchanged; `npm test`, `npm run test:e2e` and the
+- [x] Every format fixture from earlier releases still opens unchanged; `npm test`, `npm run test:e2e` and the
   portable build pass.
 
 ## Plan
 1. Tests first for each item (they fail on today's code).
 2. Engine (`editor.js`, `scene.js`, `render.js`): read-only state, no library save after a failed load, limits on the
-   incoming paths only, placeholders that keep bytes, deterministic ids, point cap, thumbnail cap.
+   incoming paths only, stored content saved back with the same bytes, deterministic ids, point cap, thumbnail cap.
 3. Site (`app.js`, `store.js`, `drawings.js`): read vs parse failures, `migrate()` without deletion, persist and banner.
 4. New strings in every language; THREAT_MODEL (picture size, library budget), RISKS (R-005 storage; old tabs),
    FORMAT.md unchanged (no format change).
@@ -73,3 +73,22 @@ crafted file or library can't freeze the app or the Snowlog note that embeds it.
   `migrate()` (there is no per-copy timestamp); the read-only state in the engine, covering the library and Snowlog;
   no recovery copy (quota, collisions).
 - An independent review of the plan and of the patch by another model (Codex) is pending: the owner runs it.
+
+---
+
+## Result
+- **What was done:** a drawing that can't be read opens read-only and is never saved over (`setReadOnly()` in the
+  engine, so Snowlog gets it too); a library that failed to load is never saved; `migrate()` keeps a differing
+  localStorage copy as "Recovered"; a late IndexedDB is closed; persistent storage is requested and memory-only mode is
+  announced. Incoming content only: one element budget per library, 50 MP per picture and 150 MP per drawing or
+  library (sizes read from the bytes; unreadable sizes refused), Excalidraw points cut before copying, repeated ids
+  renamed the same way every time. Additions to the library that wouldn't read back whole are refused.
+- **How it was tested:** `npm test` 90 (9 new), `npm run test:e2e` 39 in Chrome (one new, for a damaged stored
+  drawing), the memory-only banner checked in Chrome with storage blocked, the portable build. Security review of the
+  change: four Medium findings, all fixed in the second commit.
+- **What was left out and why:** download file names, the service worker's cache keys and `toSvgElement` re-checks
+  (Info); splitting `createEditor`, an update check and a warning for newer files (separate work). Old tabs running an
+  earlier version can still save over a damaged drawing (R-005).
+- **Lessons learned:** limits must be split between what comes in and what is already stored, or a fix for hostile
+  files cuts the user's own; a security review of the fix found as much as the audit did.
+- **PR:** to `development` (fix/audit-hardening)
