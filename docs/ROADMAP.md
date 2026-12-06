@@ -98,3 +98,9 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
   in the code).
 - [x] Files saved by every release since 1.0 open in 2.0 (tested: `tests/format.test.mjs`).
 - [x] Help inside the app in every language.
+
+## S9 — After the audit (2026-12-05)
+
+| Phase | What | Who | Status |
+|---|---|---|---|
+| P30 | [Never lose a drawing; files and libraries that can't freeze the app](phases/P30-audit-fixes.md) (plan awaiting the owner's approval) | Agent | ⬜ |
