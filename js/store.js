@@ -26,6 +26,7 @@ function idbStore(idb) {
       });
       resolve({
         kind: 'indexeddb',
+        close: () => db.close(),
         get: async (id) => (await run('readonly', (s) => s.get(id))) ?? null,
         set: (id, text) => run('readwrite', (s) => s.put(String(text), id)).then(() => {}),
         remove: (id) => run('readwrite', (s) => s.delete(id)).then(() => {}),
@@ -63,12 +64,18 @@ export function memoryStore() {
   };
 }
 
-// The best store this browser allows. `storage` is localStorage, or null when it can't be read.
-export async function openSceneStore(idb, storage) {
+// The best store this browser allows. `storage` is localStorage, or null when it can't be read. If IndexedDB takes
+// longer than `wait` ms this visit uses localStorage, and the IndexedDB that opens late is closed again, so the two
+// never take saves at the same time (the next start moves what was saved here: see migrate()).
+export async function openSceneStore(idb, storage, wait = 3000) {
   if (idb) {
+    const opening = idbStore(idb);
+    let late = false;
     try {
-      return await Promise.race([idbStore(idb), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
-    } catch { /* fall back below */ }
+      return await Promise.race([opening, new Promise((_, rej) => setTimeout(() => { late = true; rej(new Error('timeout')); }, wait))]);
+    } catch {
+      if (late) opening.then((s) => s.close(), () => {});
+    }
   }
   return storage ? webStore(storage) : memoryStore();
 }

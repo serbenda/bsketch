@@ -101,7 +101,10 @@ function el(tag, attrs = {}, ...children) {
 }
 
 // t: translates the interface's English text (the site passes its own; by default English as written).
-export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
+export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly: fixedReadOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
+  // `readOnly` (an option) builds a viewer with no tools at all. setReadOnly() switches an editor to look-only for a
+  // while (a drawing that couldn't be read): nothing can be changed and onChange is never called, so nothing is saved.
+  let readOnly = fixedReadOnly;
   measureWithCanvas(document);
   let scene = initial ? structuredClone(initial) : E.emptyScene();
   scene.elements = E.syncBindings(scene.elements);
@@ -123,7 +126,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, (k === 'aria-label' || k === 'title') && typeof v === 'string' ? tr(v) : v])),
     ...children.flat().map((c) => (typeof c === 'string' ? tr(c) : c)));
   const helpId = `sk-help-${Math.random().toString(36).slice(2, 8)}`;
-  const root = ui('div', { class: `sk-editor${readOnly ? ' sk-readonly' : ''}`, tabindex: '0', role: 'application', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard', 'aria-describedby': readOnly ? null : helpId });
+  const root = ui('div', { class: `sk-editor${fixedReadOnly ? ' sk-readonly' : ''}`, tabindex: '0', role: 'application', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard', 'aria-describedby': readOnly ? null : helpId });
   const help = ui('p', { class: 'sk-sr', id: helpId },
     'Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. '
     + 'Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; '
@@ -265,7 +268,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     laserBtn, penBtn, clearInkBtn,
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
   const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
-  if (readOnly) root.append(stage);
+  if (fixedReadOnly) root.append(stage);
   else root.append(stage, toolbar, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
   container.append(root);
   const ctx = canvas.getContext('2d');
@@ -503,7 +506,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     }
     redraw();
     syncPanel();
-    onChange(getScene());
+    if (!readOnly) onChange(getScene());
   }
   function restore(json) {
     const s = JSON.parse(json);
@@ -822,7 +825,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       let data = null;
       try {
         const raw = JSON.parse(text);
-        if (raw?.type === CLIP && Array.isArray(raw.elements)) data = E.parseScene(JSON.stringify({ type: 'sketch', version: 1, elements: raw.elements, files: raw.files }));
+        if (raw?.type === CLIP && Array.isArray(raw.elements)) data = E.parseScene(JSON.stringify({ type: 'sketch', version: 1, elements: raw.elements, files: raw.files }), { incoming: true });
       } catch { /* not ours after all: treated as text below */ }
       if (data?.elements.length) {
         finishText();
@@ -846,34 +849,63 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
 
   // --- Library ---
   let libItems = null; // loaded the first time the library opens
+  // A library that couldn't be read is never saved over: adding or removing items stays off until it loads.
+  let libBroken = false;
   async function loadLibrary() {
-    if (libItems) return libItems;
+    if (libItems && !libBroken) return libItems;
     libItems = [];
+    libBroken = false;
     try {
       const raw = await library.load();
       if (raw) libItems = E.parseLibrary(raw);
-    } catch { /* an unreadable library starts empty */ }
+    } catch {
+      libBroken = true;
+    }
     return libItems;
   }
+  function libraryLocked() {
+    if (!libBroken) return false;
+    onNotice(tr('The library could not be read, so it is left as it is.'));
+    return true;
+  }
   async function saveLibrary() {
+    if (libBroken) return;
     try {
       await library.save(E.serializeLibrary(libItems));
     } catch {
       onNotice(tr('Could not keep the library in this browser.'));
     }
   }
+  // Thumbnails are small: a few hachure lines are enough. If drawing them crashed the page last time (the host's
+  // library.guard says so), the list is shown with names only, so the item at fault can still be removed.
+  const THUMB_LINES = 24;
+  let libPlain = false; // names only, for the rest of this visit
   function renderLibrary() {
     libEmpty.hidden = libItems.length > 0;
+    const guard = library?.guard;
+    if (!libPlain && guard?.crashed?.()) {
+      libPlain = true;
+      onNotice(tr('The library could not be shown last time, so its pictures are left out.'));
+    }
+    const plain = libPlain;
+    guard?.start?.();
     libList.replaceChildren(...libItems.map((it, i) => {
-      const thumb = toSvgElement(document, { ...E.emptyScene(), elements: it.elements, files: it.files }, { padding: 6, background: false });
-      thumb.setAttribute('class', 'sk-libthumb');
-      thumb.removeAttribute('width');
-      thumb.setAttribute('aria-hidden', 'true');
       const label = it.name || `${tr('Item')} ${i + 1}`;
+      let thumb;
+      if (plain) {
+        thumb = el('span', { class: 'sk-libname' }, label);
+      } else {
+        thumb = toSvgElement(document, { ...E.emptyScene(), elements: it.elements, files: it.files }, { padding: 6, background: false, maxLines: THUMB_LINES });
+        thumb.setAttribute('class', 'sk-libthumb');
+        thumb.removeAttribute('width');
+        thumb.setAttribute('aria-hidden', 'true');
+      }
       const use = el('button', { class: 'sk-libitem', type: 'button', title: label, 'aria-label': `${tr('Insert')}: ${label}`, onclick: () => insertFromLibrary(it) }, thumb);
       const del = el('button', { class: 'sk-libdel', type: 'button', title: tr('Remove from the library'), 'aria-label': `${tr('Remove from the library')}: ${label}`, onclick: () => removeFromLibrary(it.id) }, icon('close'));
       return el('li', {}, use, del);
     }));
+    // Painted without crashing: the guard is cleared once the browser has drawn it.
+    if (guard?.end) requestAnimationFrame(() => requestAnimationFrame(() => guard.end()));
   }
   async function toggleLibrary(open = libPanel.hidden) {
     if (!library) return;
@@ -891,6 +923,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       return;
     }
     await loadLibrary();
+    if (libraryLocked()) return;
     if (libItems.length >= E.MAX_LIBRARY_ITEMS) return onNotice(tr('The library is full: remove something first.'));
     const elements = structuredClone(s);
     libItems = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
@@ -898,6 +931,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     await saveLibrary();
   }
   async function removeFromLibrary(id) {
+    if (libraryLocked()) return;
     libItems = libItems.filter((it) => it.id !== id);
     renderLibrary();
     await saveLibrary();
@@ -934,11 +968,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (file.size > E.MAX_FILE_BYTES) return onNotice(tr('That file is too big to open (more than 100 MB).'));
     let items;
     try {
-      items = E.parseLibrary(await file.text());
+      items = E.parseLibrary(await file.text(), { incoming: true });
     } catch {
       return onNotice(tr('That file is not a library.'));
     }
     await loadLibrary();
+    if (libraryLocked()) return;
     libItems = [...items, ...libItems].slice(0, E.MAX_LIBRARY_ITEMS);
     renderLibrary();
     await saveLibrary();
@@ -2087,6 +2122,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     redraw();
   }
   // 'light' or 'dark' forces the editor's appearance; anything else follows the system.
+  function setReadOnly(on) {
+    if (fixedReadOnly) return;
+    finishText();
+    readOnly = !!on;
+    root.classList.toggle('sk-readonly', readOnly);
+    toolbar.hidden = readOnly;
+    if (readOnly && library) toggleLibrary(false);
+    setTool(readOnly ? 'hand' : 'select');
+    syncPanel();
+  }
   function setTheme(theme) {
     root.classList.toggle('sk-light', theme === 'light');
     root.classList.toggle('sk-dark', theme === 'dark');
@@ -2106,6 +2151,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     stopPresenting,
     setBackground,
     setGrid,
+    setReadOnly,
     setTheme,
     root,
     getScene,

@@ -280,11 +280,12 @@ export function toSvgString(scene, { padding = 20, background = true, box = null
 }
 
 // Scene → an <svg> node built with the DOM (no innerHTML), to embed in another page.
-export function toSvgElement(doc, scene, { padding = 20, maxWidth = null, background = true } = {}) {
+// `maxLines` caps the hachure lines of each shape further (small previews such as the library's thumbnails).
+export function toSvgElement(doc, scene, { padding = 20, maxWidth = null, background = true, maxLines = Infinity } = {}) {
   measureWithCanvas(doc);
   const NS = 'http://www.w3.org/2000/svg';
   routeElbows(scene.elements);
-  const cap = hachureCap(scene.elements);
+  const cap = Math.min(hachureCap(scene.elements), maxLines);
   const b = sceneBounds(scene.elements);
   const W = Math.ceil(b.w + padding * 2);
   const H = Math.ceil(b.h + padding * 2);

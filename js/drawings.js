@@ -61,17 +61,30 @@ export function nextName(idx, base = 'Drawing') {
 }
 
 // Moves what older versions left in localStorage into the store. Each key is removed only once its scene is safely
-// in the store, so an error leaves it where it was (and it is tried again next time).
-export async function migrate(storage, store, idx) {
+// in the store, so an error leaves it where it was (and it is tried again next time). A session that couldn't open
+// IndexedDB in time saved to localStorage: when the store already holds a different copy of that drawing, the
+// localStorage one comes back as a new "Recovered" drawing instead of being thrown away.
+export async function migrate(storage, store, idx, recoveredName = 'Recovered') {
   if ((await store.get(idx.active)) === null) {
     const legacy = storage.getItem(CURRENT_KEY) ?? storage.getItem(OLD_KEY);
     if (legacy !== null) await store.set(idx.active, legacy);
   }
   if (store.kind !== 'localstorage') {
-    for (const d of idx.list) {
+    let n = 0;
+    for (const d of [...idx.list]) {
       const raw = storage.getItem(itemKey(d.id));
       if (raw === null) continue;
-      if ((await store.get(d.id)) === null) await store.set(d.id, raw);
+      const kept = await store.get(d.id);
+      if (kept === null) {
+        await store.set(d.id, raw);
+      } else if (kept !== raw && idx.list.length < MAX_DRAWINGS) {
+        const id = newId();
+        await store.set(id, raw);
+        idx.list.push({ id, name: `${recoveredName} ${++n}`, updated: Date.now() });
+        saveIndex(storage, idx);
+      } else if (kept !== raw) {
+        continue; // no room in the list: left where it is, tried again next time
+      }
       storage.removeItem(itemKey(d.id));
     }
   }

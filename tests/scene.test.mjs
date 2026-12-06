@@ -841,3 +841,129 @@ test('Chinese and Japanese text inside a shape wraps between characters, and Lat
   assert.match(E.FONTS.normal, /PingFang SC/);
   assert.match(E.fontOf({}), /Hiragino Maru Gothic ProN/);
 });
+
+// --- After the 2026-12-05 audit (P30) ---
+
+// Tiny real pictures with the size their header declares (the pixels themselves are never needed to check it).
+import { deflateSync } from 'node:zlib';
+const crc32 = (buf) => {
+  let x = 0xffffffff;
+  for (const b of buf) {
+    x ^= b;
+    for (let k = 0; k < 8; k++) x = x & 1 ? 0xedb88320 ^ (x >>> 1) : x >>> 1;
+  }
+  return (x ^ 0xffffffff) >>> 0;
+};
+const pngChunk = (type, data) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type), data]);
+  const c = Buffer.alloc(4);
+  c.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, c]);
+};
+const pngOf = (w, h) => {
+  const ih = Buffer.alloc(13);
+  ih.writeUInt32BE(w, 0);
+  ih.writeUInt32BE(h, 4);
+  ih[8] = 8;
+  ih[9] = 2;
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return `data:image/png;base64,${Buffer.concat([sig, pngChunk('IHDR', ih), pngChunk('IDAT', deflateSync(Buffer.alloc(1))), pngChunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
+};
+const withPicture = (url) => JSON.stringify({ type: 'sketch', version: 1, elements: [{ id: 'pic', type: 'image', x: 0, y: 0, w: 10, h: 10, seed: 1, fileId: 'f1' }], files: { f1: url } });
+
+test('audit: a picture that declares too many pixels is refused when it comes in, and kept when it is stored', () => {
+  const huge = pngOf(30000, 30000);
+  assert.deepEqual(E.imagePixels(huge), { w: 30000, h: 30000 });
+  assert.deepEqual(E.imagePixels(pngOf(640, 480)), { w: 640, h: 480 });
+  const gif = `data:image/gif;base64,${Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x10, 0x27, 0x10, 0x27, 0, 0, 0, 0x3b]).toString('base64')}`;
+  assert.deepEqual(E.imagePixels(gif), { w: 10000, h: 10000 });
+  const jpeg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Array(14).fill(0), 0xff, 0xc0, 0, 17, 8, 0x75, 0x30, 0x4e, 0x20, 3, ...Array(9).fill(0), 0xff, 0xd9]).toString('base64')}`;
+  assert.deepEqual(E.imagePixels(jpeg), { w: 20000, h: 30000 });
+  // Opening, pasting or importing: refused (the element goes with it). Normal pictures still come in.
+  assert.equal(E.parseScene(withPicture(huge), { incoming: true }).elements.length, 0);
+  assert.equal(E.parseScene(withPicture(pngOf(640, 480)), { incoming: true }).elements.length, 1);
+  // Already stored: read as before, and saved back with the same bytes.
+  const stored = E.parseScene(withPicture(huge));
+  assert.equal(stored.elements.length, 1);
+  assert.equal(JSON.parse(E.serializeScene(stored)).files.f1, huge);
+});
+
+test('audit: an imported library has one element budget in all; a stored one is read as it was saved', () => {
+  const heavy = Array.from({ length: 300 }, (_, i) => ({ id: `r${i}`, type: 'rectangle', x: i, y: 0, w: 1e5, h: 1e5, seed: i, fill: '#ffc9c9', fillStyle: 'cross-hatch' }));
+  const lib = JSON.stringify({ type: 'bsketchlib', version: 1, items: Array.from({ length: 200 }, (_, i) => ({ name: `item ${i}`, elements: heavy })) });
+  const incoming = E.parseLibrary(lib, { incoming: true });
+  assert.ok(incoming.reduce((n, it) => n + it.elements.length, 0) <= E.MAX_LIBRARY_ELEMENTS);
+  assert.ok(incoming.length > 0, 'what fits comes in');
+  const stored = E.parseLibrary(lib);
+  assert.equal(stored.length, 200, 'a stored library is never cut');
+});
+
+test('audit: Excalidraw points are cut before they are copied', () => {
+  const points = Array.from({ length: 300000 }, (_, i) => [i % 100, 0]);
+  const s = E.fromExcalidraw({ type: 'excalidraw', elements: [{ id: 'l', type: 'line', x: 0, y: 0, width: 100, height: 0, points }] });
+  assert.equal(s.elements[0].points.length, 5000);
+});
+
+test('audit: repeated ids get the same new ids every time, and a three-way merge of copies changes nothing', () => {
+  const els = [
+    { id: 'x', type: 'rectangle', x: 0, y: 0, w: 10, h: 10, seed: 1 },
+    { id: 'x', type: 'rectangle', x: 20, y: 0, w: 10, h: 10, seed: 2 },
+    { id: 'x~2', type: 'ellipse', x: 40, y: 0, w: 10, h: 10, seed: 3 },
+    { id: 'x', type: 'diamond', x: 60, y: 0, w: 10, h: 10, seed: 4 },
+    { id: 't', type: 'text', x: 0, y: 0, w: 10, h: 10, seed: 5, text: 'in', containerId: 'x' },
+  ];
+  const text = JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els });
+  const a = E.parseScene(text);
+  const b = E.parseScene(text);
+  assert.deepEqual(a.elements.map((e) => e.id), ['x', 'x~3', 'x~2', 'x~4', 't']);
+  assert.equal(E.serializeScene(a), E.serializeScene(b), 'reading twice gives the same text');
+  assert.equal(new Set(a.elements.map((e) => e.id)).size, a.elements.length);
+  assert.equal(a.elements.find((e) => e.id === 't').containerId, 'x', 'attachments stay with the first');
+  const merged = E.mergeScenes(E.parseScene(text), E.parseScene(text), E.parseScene(text));
+  assert.equal(E.serializeScene(merged.scene || merged), E.serializeScene(a));
+  assert.equal(E.serializeScene(E.parseScene(E.serializeScene(a))), E.serializeScene(a), 'a second save changes nothing');
+});
+
+test('audit: a drawing saved to localStorage while IndexedDB was slow comes back as "Recovered", never deleted', async () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const scene = (n) => E.serializeScene({ ...E.emptyScene(), elements: Array.from({ length: n }, (_, i) => ({ ...E.createElement('rectangle', i, 0), w: 1, h: 1 })) });
+  mem.set(D.INDEX_KEY, JSON.stringify({ active: 'aaaa1', list: [{ id: 'aaaa1', name: 'A' }, { id: 'bbbb2', name: 'B' }] }));
+  const idx = D.loadIndex(st);
+  const store = { ...S.memoryStore(), kind: 'indexeddb' };
+  await store.set('aaaa1', scene(1));
+  await store.set('bbbb2', scene(2));
+  mem.set(S.itemKey('aaaa1'), scene(5)); // edited during the slow visit
+  mem.set(S.itemKey('bbbb2'), scene(2)); // the same as stored
+  await D.migrate(st, store, idx, 'Recuperado');
+  assert.equal(JSON.parse(await store.get('aaaa1')).elements.length, 1, 'the stored copy stays');
+  const rec = idx.list.find((d) => d.name === 'Recuperado 1');
+  assert.ok(rec, 'the other copy is a new drawing');
+  assert.equal(JSON.parse(await store.get(rec.id)).elements.length, 5);
+  assert.equal(mem.get(S.itemKey('aaaa1')), undefined);
+  assert.equal(mem.get(S.itemKey('bbbb2')), undefined, 'a copy equal to the stored one just goes');
+  assert.ok(D.loadIndex(st).list.some((d) => d.id === rec.id), 'the list is saved');
+});
+
+test('audit: an IndexedDB that opens after the wait is closed, and the visit uses localStorage', async () => {
+  let closed = false;
+  let pending;
+  const fakeIdb = {
+    open: () => {
+      const req = {};
+      pending = () => {
+        req.result = { close: () => { closed = true; }, transaction: () => ({}) };
+        req.onsuccess?.();
+      };
+      return req;
+    },
+  };
+  const st = { getItem: () => null, setItem: () => {}, removeItem: () => {}, length: 0, key: () => null };
+  const store = await S.openSceneStore(fakeIdb, st, 20);
+  assert.equal(store.kind, 'localstorage');
+  pending();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(closed, 'the late one is closed');
+});

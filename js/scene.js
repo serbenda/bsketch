@@ -80,6 +80,65 @@ const DATA_URL_RE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const isImageData = (v) => typeof v === 'string' && v.length <= MAX_IMAGE_CHARS && DATA_URL_RE.test(v);
 
+// A picture that comes in (a file opened, a paste, a library imported) may declare at most this many pixels: a small
+// PNG can claim 30,000 × 30,000 and take gigabytes once decoded. Pictures already stored are read as before, so
+// nothing a drawing holds is ever cut.
+export const MAX_IMAGE_PIXELS = 50e6;
+// The first `max` bytes of a base64 text (whole groups of four characters only).
+const bytesOf = (b64, max) => {
+  const part = b64.slice(0, Math.ceil(max / 3) * 4);
+  const s = atob(part.slice(0, part.length - (part.length % 4)));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+};
+// The width and height a picture's header declares (PNG, GIF, WebP, JPEG), or null if they can't be read.
+export function imagePixels(data) {
+  if (!isImageData(data)) return null;
+  const type = data.slice(11, data.indexOf(';'));
+  const b64 = data.slice(data.indexOf(',') + 1);
+  try {
+    if (type === 'png') {
+      const b = bytesOf(b64, 24);
+      if (b.length < 24 || b[0] !== 0x89 || b[1] !== 0x50) return null;
+      return { w: ((b[16] << 24) >>> 0) + (b[17] << 16) + (b[18] << 8) + b[19], h: ((b[20] << 24) >>> 0) + (b[21] << 16) + (b[22] << 8) + b[23] };
+    }
+    if (type === 'gif') {
+      const b = bytesOf(b64, 10);
+      if (b.length < 10 || b[0] !== 0x47) return null;
+      return { w: b[6] | (b[7] << 8), h: b[8] | (b[9] << 8) };
+    }
+    if (type === 'webp') {
+      const b = bytesOf(b64, 30);
+      if (b.length < 30) return null;
+      const tag = String.fromCharCode(b[12], b[13], b[14], b[15]);
+      if (tag === 'VP8 ') return { w: (b[26] | (b[27] << 8)) & 0x3fff, h: (b[28] | (b[29] << 8)) & 0x3fff };
+      if (tag === 'VP8L') return { w: 1 + (((b[22] & 0x3f) << 8) | b[21]), h: 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)) };
+      if (tag === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+      return null;
+    }
+    // JPEG: the size is in the first start-of-frame marker, after any number of other segments.
+    const b = bytesOf(b64, b64.length);
+    if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i += 1; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] };
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+const tooManyPixels = (data) => {
+  const p = imagePixels(data);
+  return !!p && p.w * p.h > MAX_IMAGE_PIXELS;
+};
+
 // The files a list of elements uses, taken from `files` (nothing else is kept).
 export function filesFor(elements, files) {
   if (!files) return {};
@@ -87,8 +146,9 @@ export function filesFor(elements, files) {
   return Object.fromEntries(used.map((e) => [e.fileId, files[e.fileId]]));
 }
 
-// Validated files from a file or storage: known ids, data: URLs of allowed types, within the limits.
-function cleanFiles(raw) {
+// Validated files from a file or storage: known ids, data: URLs of allowed types, within the limits. Incoming
+// files (not storage) also refuse pictures that declare too many pixels.
+function cleanFiles(raw, incoming = false) {
   const out = [];
   if (!raw || typeof raw !== 'object') return {};
   let total = 0;
@@ -97,6 +157,7 @@ function cleanFiles(raw) {
     if (n >= MAX_FILES) break;
     const data = typeof v === 'string' ? v : v?.dataURL; // ours, or Excalidraw's { mimeType, dataURL }
     if (!ref(id) || UNSAFE_KEYS.has(id) || !isImageData(data) || total + data.length > MAX_FILES_CHARS) continue;
+    if (incoming && tooManyPixels(data)) continue;
     out.push([id, data]);
     total += data.length;
     n += 1;
@@ -1091,26 +1152,49 @@ export function cleanElement(raw) {
   return el;
 }
 
-export function parseScene(text) {
+// `incoming`: the text comes from outside (a file opened, a paste, an import), so the stricter limits for new content
+// apply; text read back from storage is read as it was written.
+export function parseScene(text, { incoming = false } = {}) {
   let data;
   try {
     data = JSON.parse(text);
   } catch {
     throw new Error('bad_file');
   }
-  return sceneFrom(data);
+  return sceneFrom(data, incoming);
+}
+
+// Repeated ids (a hand-edited or hostile file) get new ones that are the same every time the text is read
+// (`<id>~2`, `~3`…): two readings of one file agree, which Snowlog's three-way merge needs, and texts and arrows
+// attached to that id stay with its first element.
+function uniqueIds(elements) {
+  const all = new Set(elements.map((e) => e.id));
+  const seen = new Set();
+  for (const e of elements) {
+    if (!seen.has(e.id)) {
+      seen.add(e.id);
+      continue;
+    }
+    const base = e.id.slice(0, 56);
+    let k = 2;
+    while (all.has(`${base}~${k}`)) k += 1;
+    e.id = `${base}~${k}`;
+    all.add(e.id);
+    seen.add(e.id);
+  }
+  return elements;
 }
 
 // A scene from already parsed JSON (checked like a file).
-function sceneFrom(data) {
-  if (data?.type === 'excalidraw') return fromExcalidraw(data);
+function sceneFrom(data, incoming = false) {
+  if (data?.type === 'excalidraw') return fromExcalidraw(data, { incoming });
   if (data?.type !== FORMAT || !Array.isArray(data.elements)) throw new Error('bad_file');
   return withFiles({
     type: FORMAT,
     version: VERSION,
     background: color(data.background, '#ffffff'),
-    elements: data.elements.slice(0, 20000).map(cleanElement).filter(Boolean),
-  }, cleanFiles(data.files));
+    elements: uniqueIds(data.elements.slice(0, 20000).map(cleanElement).filter(Boolean)),
+  }, cleanFiles(data.files, incoming));
 }
 
 // Keeps the pictures the elements use; a picture element whose file is missing or refused is dropped.
@@ -1141,7 +1225,7 @@ function excalidrawHeads(e) {
 }
 
 // The .excalidraw format (public JSON): the types and styles with an equivalent are translated.
-export function fromExcalidraw(data) {
+export function fromExcalidraw(data, { incoming = false } = {}) {
   const map = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', freedraw: 'draw', text: 'text', image: 'image', frame: 'frame', magicframe: 'frame' };
   const elements = [];
   for (const e of Array.isArray(data.elements) ? data.elements.slice(0, 20000) : []) {
@@ -1174,13 +1258,14 @@ export function fromExcalidraw(data) {
       startId: e.startBinding?.elementId,
       endId: e.endBinding?.elementId,
       group: Array.isArray(e.groupIds) ? e.groupIds[e.groupIds.length - 1] : undefined,
-      points: Array.isArray(e.points) ? e.points.map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
+      // Cut to the same 5,000 points cleanElement keeps, before any are copied.
+      points: Array.isArray(e.points) ? e.points.slice(0, 5000).map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
       fileId: e.fileId,
       name: e.name,
     });
     if (el) elements.push(el);
   }
-  return withFiles({ type: FORMAT, version: VERSION, background: color(data.appState?.viewBackgroundColor, '#ffffff'), elements }, cleanFiles(data.files));
+  return withFiles({ type: FORMAT, version: VERSION, background: color(data.appState?.viewBackgroundColor, '#ffffff'), elements: uniqueIds(elements) }, cleanFiles(data.files, incoming));
 }
 
 // A scene in the .excalidraw format, to open it in Excalidraw. Hand, Normal and Code become Excalidraw's handwriting,
@@ -1382,8 +1467,11 @@ export function textLayout(el) {
 // { library: [[elements]] }). Each item is validated as a scene of its own; empty ones are dropped.
 export const LIBRARY_FORMAT = 'bsketchlib';
 export const MAX_LIBRARY_ITEMS = 200;
+// An imported library holds at most this many elements in all (as many as one drawing): each item is checked as a
+// scene, so without a total 200 items could each carry a drawing's worth. A stored library is read as it was saved.
+export const MAX_LIBRARY_ELEMENTS = 20000;
 
-export function parseLibrary(text) {
+export function parseLibrary(text, { incoming = false } = {}) {
   let data;
   try {
     data = typeof text === 'string' ? JSON.parse(text) : text;
@@ -1396,21 +1484,24 @@ export function parseLibrary(text) {
   } else if (data?.type === 'excalidrawlib' && (Array.isArray(data.libraryItems) || Array.isArray(data.library))) {
     const list = Array.isArray(data.libraryItems) ? data.libraryItems.map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.map((els) => ({ elements: els }));
     // The pictures are shared by every item: checked once, and each item keeps only the ones it uses.
-    const files = cleanFiles(data.files);
+    const files = cleanFiles(data.files, incoming);
     raw = list.map((it) => ({ name: it.name, scene: { type: 'excalidraw', elements: Array.isArray(it.elements) ? it.elements : [], files } }));
   } else {
     throw new Error('bad_file');
   }
   const items = [];
   let total = 0; // characters of pictures in the whole library, as it will be stored
+  let count = 0; // elements in the whole library (incoming only)
   for (const r of raw.slice(0, MAX_LIBRARY_ITEMS)) {
     let s;
     try {
-      s = sceneFrom(r.scene);
+      s = sceneFrom(r.scene, incoming);
     } catch {
       continue;
     }
     if (!s.elements.length) continue;
+    if (incoming && count + s.elements.length > MAX_LIBRARY_ELEMENTS) continue;
+    count += s.elements.length;
     const size = Object.values(s.files || {}).reduce((k, v) => k + v.length, 0);
     if (total + size > MAX_FILES_CHARS) continue;
     total += size;

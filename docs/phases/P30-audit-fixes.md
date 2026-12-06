@@ -1,10 +1,10 @@
 # P30 — After the audit: never lose a drawing, and files that can't freeze the app
 
 - **Stage:** S9
-- **Status:** ⬜ planned
+- **Status:** ⏳ in progress
 - **Issue:** —
 - **Dates:** 2026-12-06 → —
-- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found)
+- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found); 2026-12-06 plan approved ("Empieza ya, Codex revisa después")
 
 ## Goal
 A drawing that can't be read is never overwritten, edits made during a slow start are never thrown away, and a

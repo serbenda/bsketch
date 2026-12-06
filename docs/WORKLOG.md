@@ -16,6 +16,34 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P30: never lose a drawing, and files that can't freeze the app
+- **Phase / issue:** [P30](phases/P30-audit-fixes.md) — the verified findings of the 2026-12-05 audit
+- **What:**
+  - A stored drawing whose text isn't a drawing is shown read-only, with a banner to download it or start a new one;
+    nothing is saved over it. A storage read that fails is tried three times and never shown as an empty drawing.
+    The editor gained `setReadOnly()`; `onChange` is never called while it is on, so embedders (Snowlog) get the same.
+  - The library is never saved after it failed to load; its thumbnails use 24 hachure lines at most; a library whose
+    thumbnails crashed the page is shown with names only (the site's `sketch.library.showing` guard).
+  - `migrate()` no longer deletes a localStorage copy that differs from the stored one: it comes back as a new
+    "Recovered" drawing. An IndexedDB that opens after the 3 s wait is closed.
+  - The page asks for persistent storage and shows a banner when drawings can only live in memory.
+  - Incoming content only (open, paste, import): a library has one budget of 20,000 elements; pictures may declare at
+    most 50 megapixels (`imagePixels` reads PNG, GIF, WebP and JPEG headers). Stored content is read as before.
+  - Excalidraw points are cut to 5,000 before they are copied; repeated element ids get deterministic new ids
+    (`<id>~2`…), so reading a file twice gives the same text and Snowlog's merge stays stable.
+- **Why:** the audit found that a damaged drawing was shown empty and saved over, edits from a slow start were
+  thrown away, and crafted libraries or pictures could freeze the app or a Snowlog note.
+- **Rejected (from the plan's challenge):** limits on stored content (they would cut and save a user's own drawing);
+  random new ids (they break Snowlog's three-way merge); "newer wins" in `migrate()` (no per-copy timestamp exists);
+  a recovery copy of a damaged drawing (quota and collisions: the original is left where it is instead).
+- **Files:** js/scene.js, js/render.js, js/editor.js, js/app.js, js/store.js, js/drawings.js, js/i18n.js,
+  index.html, css/styles.css, tests/scene.test.mjs, tests/e2e/editor.e2e.mjs, docs/THREAT_MODEL.md, docs/RISKS.md,
+  docs/phases/P30-audit-fixes.md
+- **Commits:** fix: never save over a drawing that can't be read; limit what comes in (P30)
+- **Tested:** `npm test` 87 (6 new); `npm run test:e2e` 39 in Chrome, with a new one for a damaged stored drawing;
+  the memory-only banner and one `persist()` call checked in Chrome with storage blocked; portable build.
+- **Pending:** Snowlog takes the engine in its P29; Codex reviews the change on the owner's Mac.
+
 ## 2026-12-05 — The pen's point cap, after review
 - **Phase / issue:** — a small improvement after 2.0, no phase; follows "A pen while presenting"
 - **What:** each slide's ink keeps a running count of its points instead of adding up every stroke on each move,

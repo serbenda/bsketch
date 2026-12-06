@@ -138,6 +138,13 @@ const ES = {
   "Draw on the slide with the pen": "Dibujar en la diapositiva con el rotulador",
   "Point with the laser": "Señalar con el láser",
   "Clear what was drawn on the slide": "Borrar lo dibujado en la diapositiva",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "La biblioteca no se ha podido leer, así que se deja como está.",
+  "The library could not be shown last time, so its pictures are left out.": "La biblioteca no se pudo mostrar la última vez, así que se muestra sin imágenes.",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "Este dibujo no se ha podido leer. Se muestra tal cual y no se cambia nada en él.",
+  "Download the damaged file": "Descargar el archivo dañado",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "Este dibujo no se ha podido leer del almacenamiento del navegador. Recarga la página para intentarlo de nuevo.",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "Este navegador no deja que la página guarde dibujos: se pierden al cerrar la pestaña. Usa «Guardar» para conservarlos.",
 };
 
 // Catalan
@@ -405,6 +412,13 @@ const FR = {
   "Draw on the slide with the pen": "Dessiner sur la diapositive avec le feutre",
   "Point with the laser": "Pointer avec le laser",
   "Clear what was drawn on the slide": "Effacer ce qui a été dessiné sur la diapositive",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "La bibliothèque n'a pas pu être lue : elle est laissée telle quelle.",
+  "The library could not be shown last time, so its pictures are left out.": "La bibliothèque n'a pas pu s'afficher la dernière fois : elle s'affiche sans images.",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "Ce dessin n'a pas pu être lu. Il est affiché tel quel et rien n'y est modifié.",
+  "Download the damaged file": "Télécharger le fichier endommagé",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "Ce dessin n'a pas pu être lu dans le stockage du navigateur. Rechargez la page pour réessayer.",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "Ce navigateur ne permet pas à la page de garder les dessins : ils sont perdus à la fermeture de l'onglet. Utilisez « Enregistrer » pour les garder.",
 };
 
 // Portuguese (Portugal)
@@ -672,6 +686,13 @@ const PT = {
   "Draw on the slide with the pen": "Desenhar no diapositivo com o marcador",
   "Point with the laser": "Apontar com o laser",
   "Clear what was drawn on the slide": "Apagar o que foi desenhado no diapositivo",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "Não foi possível ler a biblioteca, por isso fica como está.",
+  "The library could not be shown last time, so its pictures are left out.": "Não foi possível mostrar a biblioteca da última vez, por isso aparece sem imagens.",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "Não foi possível ler este desenho. É mostrado tal como está e nada é alterado.",
+  "Download the damaged file": "Transferir o ficheiro danificado",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "Não foi possível ler este desenho no armazenamento do navegador. Recarregue a página para tentar de novo.",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "Este navegador não deixa a página guardar desenhos: perdem-se ao fechar o separador. Use «Guardar» para os manter.",
 };
 
 const DE = {
@@ -936,6 +957,13 @@ const DE = {
   "Draw on the slide with the pen": "Mit dem Stift auf die Folie zeichnen",
   "Point with the laser": "Mit dem Laser zeigen",
   "Clear what was drawn on the slide": "Das auf die Folie Gezeichnete löschen",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "Die Bibliothek konnte nicht gelesen werden und bleibt unverändert.",
+  "The library could not be shown last time, so its pictures are left out.": "Die Bibliothek konnte beim letzten Mal nicht angezeigt werden und erscheint daher ohne Bilder.",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "Diese Zeichnung konnte nicht gelesen werden. Sie wird so angezeigt, wie sie ist, und nichts daran wird geändert.",
+  "Download the damaged file": "Beschädigte Datei herunterladen",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "Diese Zeichnung konnte nicht aus dem Speicher des Browsers gelesen werden. Lade die Seite neu, um es erneut zu versuchen.",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "Dieser Browser erlaubt der Seite nicht, Zeichnungen zu behalten: Sie gehen beim Schließen des Tabs verloren. Mit „Speichern“ behältst du sie.",
 };
 
 const IT = {
@@ -1200,6 +1228,13 @@ const IT = {
   "Draw on the slide with the pen": "Disegnare sulla diapositiva con il pennarello",
   "Point with the laser": "Indicare con il laser",
   "Clear what was drawn on the slide": "Cancellare ciò che è stato disegnato sulla diapositiva",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "Non è stato possibile leggere la libreria, quindi resta com'è.",
+  "The library could not be shown last time, so its pictures are left out.": "L'ultima volta non è stato possibile mostrare la libreria, quindi appare senza immagini.",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "Non è stato possibile leggere questo disegno. Viene mostrato così com'è e non viene modificato nulla.",
+  "Download the damaged file": "Scarica il file danneggiato",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "Non è stato possibile leggere questo disegno dalla memoria del browser. Ricarica la pagina per riprovare.",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "Questo browser non permette alla pagina di conservare i disegni: si perdono chiudendo la scheda. Usa «Salva» per tenerli.",
 };
 
 const ZH = {
@@ -1464,6 +1499,13 @@ const ZH = {
   "Draw on the slide with the pen": "用画笔在幻灯片上绘图",
   "Point with the laser": "用激光笔指示",
   "Clear what was drawn on the slide": "清除幻灯片上绘制的内容",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "无法读取素材库，因此保持原样。",
+  "The library could not be shown last time, so its pictures are left out.": "上次无法显示素材库，因此不显示其中的图片。",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "无法读取这幅绘图。它按原样显示，不会做任何更改。",
+  "Download the damaged file": "下载损坏的文件",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "无法从浏览器存储中读取这幅绘图。请重新加载页面再试一次。",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "此浏览器不允许页面保存绘图：关闭标签页后会丢失。请使用“保存”来保留它们。",
 };
 
 const JA = {
@@ -1728,6 +1770,13 @@ const JA = {
   "Draw on the slide with the pen": "ペンでスライドに描く",
   "Point with the laser": "レーザーで指し示す",
   "Clear what was drawn on the slide": "スライドに描いたものを消去",
+  // After the 2026-12-05 audit: drawings and libraries that cannot be read
+  "The library could not be read, so it is left as it is.": "ライブラリを読み込めなかったため、そのままにしています。",
+  "The library could not be shown last time, so its pictures are left out.": "前回ライブラリを表示できなかったため、画像なしで表示しています。",
+  "This drawing could not be read. It is shown as it is and nothing in it is changed.": "この図を読み込めませんでした。そのまま表示し、何も変更しません。",
+  "Download the damaged file": "破損したファイルをダウンロード",
+  "This drawing could not be read from this browser's storage. Reload the page to try again.": "ブラウザーの保存領域からこの図を読み込めませんでした。ページを再読み込みしてもう一度お試しください。",
+  "This browser does not let the page keep drawings: they are lost when the tab closes. Use \"Save\" to keep them.": "このブラウザーではページが図を保存できません。タブを閉じると失われます。残すには「保存」を使ってください。",
 };
 
 const DICTS = { en: {}, es: ES, fr: FR, pt: PT, de: DE, it: IT, zh: ZH, ja: JA };

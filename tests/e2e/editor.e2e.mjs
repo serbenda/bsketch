@@ -584,6 +584,41 @@ test('a drawing saved by an older version is kept', { skip }, async () => {
   }
 });
 
+test('a stored drawing that is not a drawing is shown read-only and never saved over', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const damaged = '{"type":"sketch","elements": [ this is not JSON';
+    await page.eval(`new Promise((resolve, reject) => {
+      const req = indexedDB.open('bsketch');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const id = JSON.parse(localStorage.getItem("sketch.drawings")).active;
+        const tx = req.result.transaction('scenes', 'readwrite');
+        tx.objectStore('scenes').put(${JSON.stringify(damaged)}, id);
+        tx.oncomplete = () => { req.result.close(); resolve(true); };
+        tx.onerror = () => reject(tx.error);
+      };
+    })`);
+    await open(page);
+    await page.waitFor('!document.getElementById("banner").hidden');
+    assert.match(await page.eval('document.getElementById("banner").textContent'), /could not be read/);
+    assert.equal(await page.eval('document.querySelector(".sk-editor").classList.contains("sk-readonly")'), true);
+    // Trying to draw changes nothing, and nothing is written over the stored text.
+    await page.press('r');
+    await page.press('Enter');
+    await page.press('Delete');
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(await stored(page), damaged);
+    // A new drawing works as usual, and the damaged one stays in the list as it was.
+    await page.eval('[...document.querySelectorAll("#banner button")].pop().click()');
+    await page.waitFor('document.getElementById("banner").hidden && !document.querySelector(".sk-editor").classList.contains("sk-readonly")');
+    assert.equal(JSON.parse(await page.eval('localStorage.getItem("sketch.drawings")')).list.length >= 2, true);
+  } finally {
+    await page.close();
+  }
+});
+
 test('opening an .excalidraw file from the computer', { skip }, async () => {
   const page = await browser.newPage();
   try {

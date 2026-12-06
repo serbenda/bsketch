@@ -15,6 +15,12 @@ import { parseText } from './textdiagram.js';
 import { TEMPLATES, template } from './templates.js';
 
 const $ = (id) => document.getElementById(id);
+const el = (tag, attrs, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  n.append(...kids);
+  return n;
+};
 const statusLine = $('status');
 
 // The interface's language: the one chosen in the menu, or the browser's (English if it isn't one we have).
@@ -48,18 +54,41 @@ const drawings = loadIndex(storage, `${t('Drawing')} 1`);
 try { saveIndex(storage, drawings); } catch { /* full storage: the open drawing still works */ }
 let scenes = null; // the scene store, once open
 const LIBRARY_ID = '_library';
+const LIBRARY_SHOWING_KEY = 'sketch.library.showing';
 
-// The open drawing as stored, or null.
+// The open drawing as stored: { scene } (null when it has none yet), { damaged: text } when its text is there but
+// isn't a drawing, or { unreadable: true } when the storage itself failed three times. A drawing that can't be read
+// is never shown as an empty one, which the next stroke would save over.
 async function saved() {
+  let raw;
+  for (let tries = 0; ; tries++) {
+    try {
+      raw = await readActive(scenes, drawings);
+      break;
+    } catch {
+      if (tries >= 2) return { unreadable: true };
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  if (raw === null || raw === undefined) return { scene: null };
   try {
-    const raw = await readActive(scenes, drawings);
-    return raw ? parseScene(raw) : null;
+    return { scene: parseScene(raw) };
   } catch {
-    return null;
+    return { damaged: String(raw) };
   }
 }
 
+// While the open drawing couldn't be read, nothing is saved and the canvas only shows it.
+let damaged = null;
+const banner = $('banner');
+function showBanner(text, actions = []) {
+  banner.replaceChildren(el('p', {}, text), ...actions.map(([label, fn]) => el('button', { type: 'button', onclick: fn }, label)));
+  banner.hidden = false;
+}
+const hideBanner = () => { banner.hidden = true; banner.replaceChildren(); };
+
 async function store(scene) {
+  if (damaged) return;
   try {
     await scenes.set(drawings.active, serializeScene(scene));
   } catch {
@@ -76,6 +105,7 @@ $('canvas').inert = true;
 const editor = createEditor($('canvas'), {
   scene: emptyScene(),
   onChange: (scene) => {
+    if (damaged) return;
     clearTimeout(timer);
     pending = scene;
     timer = setTimeout(flush, 400);
@@ -84,8 +114,15 @@ const editor = createEditor($('canvas'), {
   onGridChange: (on) => setGridPref(on),
   // The library lives with the drawings (in IndexedDB), under an id no drawing can have.
   library: {
+    // A failed read throws (the editor then leaves the library alone); no library yet is null.
     load: async () => (scenes ? scenes.get(LIBRARY_ID) : null),
     save: async (text) => { if (scenes) await scenes.set(LIBRARY_ID, text); },
+    // Set while the library's thumbnails are drawn, cleared once painted: if it is still set, they crashed the page.
+    guard: {
+      crashed: () => { try { return storage.getItem(LIBRARY_SHOWING_KEY) === '1'; } catch { return false; } },
+      start: () => { try { storage.setItem(LIBRARY_SHOWING_KEY, '1'); } catch { /* no guard */ } },
+      end: () => { try { storage.removeItem(LIBRARY_SHOWING_KEY); } catch { /* no guard */ } },
+    },
   },
   onNotice: (text) => notify(text),
   t,
@@ -106,7 +143,7 @@ function download(data, name, type) {
 // Saves the open drawing now (not 400 ms later), before another one takes its place.
 async function flush() {
   clearTimeout(timer);
-  if (!pending || !scenes) return;
+  if (!pending || !scenes || damaged) return;
   const scene = pending;
   pending = null;
   await store(scene);
@@ -120,7 +157,21 @@ const SHOWING_KEY = 'sketch.showing';
 async function showActive() {
   $('canvas').inert = true;
   try {
-    const scene = (await saved()) || emptyScene();
+    const got = await saved();
+    damaged = got.scene === undefined ? got : null;
+    editor.setReadOnly(!!damaged);
+    if (got.damaged !== undefined) {
+      const text = got.damaged;
+      showBanner(t('This drawing could not be read. It is shown as it is and nothing in it is changed.'), [
+        [t('Download the damaged file'), () => download(text, `${fileName()}-damaged.sketch`, 'application/json')],
+        [t('New drawing'), () => newDrawing()],
+      ]);
+    } else if (got.unreadable) {
+      showBanner(t('This drawing could not be read from this browser\'s storage. Reload the page to try again.'), [[t('New drawing'), () => newDrawing()]]);
+    } else if (scenes?.kind !== 'memory') {
+      hideBanner();
+    }
+    const scene = got.scene || emptyScene();
     try { storage.setItem(SHOWING_KEY, drawings.active); } catch { /* storage blocked: no guard */ }
     editor.setScene(scene);
     requestAnimationFrame(() => requestAnimationFrame(() => { try { storage.removeItem(SHOWING_KEY); } catch { /* as above */ } }));
@@ -134,7 +185,10 @@ async function showActive() {
 // Opens the scene store, moves what older versions kept in localStorage into it, and shows the open drawing.
 (async () => {
   scenes = await openSceneStore((() => { try { return globalThis.indexedDB; } catch { return null; } })(), ls);
-  try { await migrate(storage, scenes, drawings); } catch { /* left for next time; the old copy stays */ }
+  // Asks the browser not to clear the drawings when it runs short of space (it may say no; nothing changes then).
+  try { navigator.storage?.persist?.(); } catch { /* not offered */ }
+  if (scenes.kind === 'memory') showBanner(t('This browser does not let the page keep drawings: they are lost when the tab closes. Use "Save" to keep them.'));
+  try { await migrate(storage, scenes, drawings, t('Recovered')); } catch { /* left for next time; the old copy stays */ }
   try { await recover(storage, scenes, drawings, t('Recovered')); } catch { /* nothing to add */ }
   let stuck = null;
   try { stuck = storage.getItem(SHOWING_KEY); } catch { /* no guard */ }
@@ -156,7 +210,7 @@ addEventListener('storage', (ev) => {
 addEventListener('pagehide', () => {
   flush();
   // Leaving normally (a reload before the first paint, too) isn't a crash: a crash never gets here.
-  try { storage.removeItem(SHOWING_KEY); } catch { /* storage blocked */ }
+  try { storage.removeItem(SHOWING_KEY); storage.removeItem(LIBRARY_SHOWING_KEY); } catch { /* storage blocked */ }
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
@@ -165,7 +219,7 @@ async function openFile(file) {
   let scene;
   if (file.size > MAX_FILE_BYTES) return notify(t('That file is too big to open (more than 100 MB).'));
   try {
-    scene = parseScene(await file.text());
+    scene = parseScene(await file.text(), { incoming: true });
   } catch {
     return notify(t('That file is not a sketch or Excalidraw drawing.'));
   }
@@ -181,7 +235,7 @@ async function openFile(file) {
   }
 }
 
-$('new').addEventListener('click', async () => {
+async function newDrawing() {
   try {
     $('canvas').inert = true;
     await flush();
@@ -191,7 +245,8 @@ $('new').addEventListener('click', async () => {
     $('canvas').inert = false;
     notify(t('Could not keep another drawing in this browser (its storage is full): delete some first.'));
   }
-});
+}
+$('new').addEventListener('click', newDrawing);
 
 // --- The list of drawings in the menu ---
 const drawingList = $('drawings');

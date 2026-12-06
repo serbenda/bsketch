@@ -6,6 +6,9 @@
   --muted: #5c5f66;
   --border: #e3e4e8;
   --accent: #3451b2;
+  --warn-bg: #fff4d6;
+  --warn-text: #4a3500;
+  --warn-border: #e2c46a;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
 }
@@ -18,6 +21,9 @@
     --muted: #a1a1aa;
     --border: #2e2e35;
     --accent: #9db2ff;
+    --warn-bg: #3a2f12;
+    --warn-text: #ffe7a6;
+    --warn-border: #6b5520;
   }
 }
 
@@ -27,6 +33,9 @@
   --muted: #a1a1aa;
   --border: #2e2e35;
   --accent: #9db2ff;
+  --warn-bg: #3a2f12;
+  --warn-text: #ffe7a6;
+  --warn-border: #6b5520;
   color-scheme: dark;
 }
 
@@ -308,6 +317,38 @@ fieldset.drawer-section legend {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* A lasting message above the canvas (a drawing that can't be read, drawings kept only in memory). */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-bottom: 1px solid var(--warn-border);
+  font-size: 0.9rem;
+}
+
+.banner[hidden] {
+  display: none;
+}
+
+.banner p {
+  margin: 0;
+  flex: 1 1 18rem;
+}
+
+.banner button {
+  font: inherit;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--warn-border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
 }
 
 .status {
