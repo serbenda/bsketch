@@ -111,21 +111,24 @@ export function refreshIndex(storage, idx) {
 export const readActive = (store, idx) => store.get(idx.active);
 
 // A new drawing (empty, or with `scene`), put first in the list and opened. Its scene is stored before the index
-// points at it, so a failure leaves the list as it was.
+// points at it, and the index in memory changes only once the new one is stored: a failure leaves both as they were
+// (and the drawing open now keeps saving where it belongs).
 export async function createDrawing(storage, store, idx, name, scene = emptyScene()) {
   if (idx.list.length >= MAX_DRAWINGS) throw new Error('too_many');
   const id = newId();
   await store.set(id, serializeScene(scene));
-  idx.list.unshift({ id, name: cleanName(name, nextName(idx)), updated: Date.now() });
+  const list = [{ id, name: cleanName(name, nextName(idx)), updated: Date.now() }, ...idx.list];
+  saveIndex(storage, { ...idx, active: id, list });
+  idx.list = list;
   idx.active = id;
-  saveIndex(storage, idx);
   return id;
 }
 
+// Opens another drawing; as above, the index in memory changes only once it is stored.
 export function openDrawing(storage, idx, id) {
   if (id === idx.active || !idx.list.some((d) => d.id === id)) return false;
+  saveIndex(storage, { ...idx, active: id });
   idx.active = id;
-  saveIndex(storage, idx);
   return true;
 }
 

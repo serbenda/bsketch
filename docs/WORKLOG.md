@@ -16,6 +16,31 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Saving never loses work: failed saves and two tabs
+- **Phase / issue:** P30 (findings 2 and 3 of the Codex audit)
+- **What:** a save that fails (a full or blocked storage) leaves the change waiting: `flush()` resolves false and
+  keeps `pending` until a write is confirmed; switching drawings, a new drawing, opening a file, a template or a
+  language change stay on the drawing (its notice offers "Save"), and the next change or switch tries again. Saves
+  run one after another. `createDrawing` and `openDrawing` change the list in memory only once it is stored. Two tabs:
+  every store has `swap(id, expected, text)`, which writes only if the stored drawing is still the one this tab read
+  or wrote (in IndexedDB, read and write in one transaction); when another tab changed it, this tab's version is kept
+  as a new drawing, "<name> (conflict copy)", which this tab goes on with, and a notice says so. New strings in every
+  language. `tests/e2e/cdp.mjs` can open a second tab in the same context (`page.newTab()`).
+- **Why:** a failed save was only a notice, and switching drawings then replaced the only copy of the change; and two
+  tabs on one drawing silently overwrote each other's work, the last save winning.
+- **Rejected:** a revision number stored with each drawing (it would change what is stored; comparing the stored text
+  does the same without that); a BroadcastChannel or Web Lock (the check inside one IndexedDB transaction is enough to
+  never lose work; a tab that is behind gets a copy rather than a live refresh); refreshing an idle tab when it gets
+  focus (small, but it would change the view under the user; left as a possible improvement).
+- **Files:** js/app.js, js/store.js, js/drawings.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  tests/e2e/cdp.mjs, docs/WORKLOG.md
+- **Commits:** fix: a failed or concurrent save keeps the change, and another tab's work is never overwritten
+- **Tested:** `npm test` 87 (`swap` in memory and localStorage stores; `createDrawing`/`openDrawing` with a throwing
+  storage); e2e in Chrome: IndexedDB `put` made to throw, the change survives a switch attempt and is saved once
+  writes work; two tabs on one drawing, the later save becomes a conflict copy and both go on (both fail on the old
+  code).
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — The format's limits kept while drawing
 - **Phase / issue:** P30 (finding 1 of the Codex audit)
 - **What:** `overLimits(scene)` says which of the format's limits a drawing passes (20,000 elements, 5,000 points per

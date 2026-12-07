@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../js/scene.js';
+import * as D from '../js/drawings.js';
+import * as S from '../js/store.js';
 
 // An object that counts how often it is read (a file with far more than can be kept must not be read past the limit).
 function counted(counter, value) {
@@ -99,4 +101,49 @@ test('the format\'s limits: overLimits names the one passed, and serializeScene 
   const heavyLib = Array.from({ length: 7 }, (_, i) => item(`h${i}`, big));
   assert.equal(E.libraryOverLimits(heavyLib), 'pictures');
   assert.equal(E.parseLibrary(E.serializeLibrary(heavyLib)).length, 6, 'parseLibrary would drop the seventh: what libraryOverLimits prevents');
+});
+
+// A localStorage stand-in; `failing` makes every write throw (a full storage).
+function fakeStorage() {
+  const m = new Map();
+  const st = {
+    failing: false,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { if (st.failing) throw new Error('QuotaExceededError'); m.set(k, String(v)); },
+    removeItem: (k) => m.delete(k),
+    key: (i) => [...m.keys()][i] ?? null,
+    get length() { return m.size; },
+  };
+  return st;
+}
+
+test('saving: a store writes only over what this tab read (or nothing), never over another tab\'s change', async () => {
+  for (const store of [S.memoryStore(), S.webStore(fakeStorage())]) {
+    assert.equal(await store.swap('d1', null, 'one'), true, `${store.kind}: a new drawing`);
+    assert.equal(await store.swap('d1', 'one', 'two'), true, 'over what this tab wrote');
+    assert.equal(await store.swap('d1', 'one', 'mine'), false, 'another tab wrote "two" meanwhile');
+    assert.equal(await store.get('d1'), 'two', 'and it is still there');
+    await store.remove('d1');
+    assert.equal(await store.swap('d1', 'two', 'back'), true, 'deleted by another tab: written again, nothing to lose');
+  }
+});
+
+test('saving: a new or opened drawing changes the list in memory only once the list is stored', async () => {
+  const storage = fakeStorage();
+  const store = S.memoryStore();
+  const idx = D.loadIndex(storage, 'Drawing 1');
+  D.saveIndex(storage, idx);
+  const before = structuredClone(idx);
+  storage.failing = true;
+  await assert.rejects(D.createDrawing(storage, store, idx, 'New'));
+  assert.deepEqual(idx, before, 'the open drawing is still the one the editor shows');
+  storage.failing = false;
+  const id = await D.createDrawing(storage, store, idx, 'New');
+  assert.equal(idx.active, id);
+  storage.failing = true;
+  assert.throws(() => D.openDrawing(storage, idx, before.active));
+  assert.equal(idx.active, id, 'not switched when the list could not be written');
+  storage.failing = false;
+  assert.equal(D.openDrawing(storage, idx, before.active), true);
+  assert.equal(idx.active, before.active);
 });

@@ -1502,3 +1502,88 @@ test('the format\'s limits: a change that would pass them is not done, with a no
     await page.close();
   }
 });
+
+test('a save that fails keeps the change, says so and stays on the drawing until it is saved', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.click('#menu-button');
+    await page.click('#new');
+    await page.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 2 && !document.getElementById("menu").open && !document.getElementById("canvas").inert');
+    const second = await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active');
+    // From now on the browser's storage refuses every write (a full disk, say).
+    await page.eval(`(() => { window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); }; return true; })()`);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-50, -50), at(50, 50));
+    await page.waitFor('document.getElementById("status").textContent.includes("Could not save")', 5000);
+    // Going to the other drawing: not done, the change would be lost.
+    await page.click('#menu-button');
+    await page.eval('document.getElementById("status").textContent = ""');
+    await page.click('.drawing-item', 'Drawing 1');
+    await page.waitFor('document.getElementById("status").textContent.includes("Could not save")', 5000);
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active'), second, 'still on the drawing that is not saved');
+    assert.equal(await page.eval('!!document.querySelector(\'.drawing-item[aria-current="true"]\')?.textContent.includes("Drawing 2")'), true);
+    assert.equal(JSON.parse(await stored(page, second)).elements.length, 0, 'nothing stored yet');
+    // The storage works again: the change is saved, then the other drawing opens.
+    await page.eval('(() => { IDBObjectStore.prototype.put = window.__put; return true; })()');
+    await page.click('.drawing-item', 'Drawing 1');
+    await page.waitFor(`JSON.parse(localStorage.getItem("sketch.drawings")).active !== ${JSON.stringify(second)}`);
+    assert.deepEqual(JSON.parse(await stored(page, second)).elements.map((e) => e.type), ['rectangle'], 'the change was kept');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('two tabs on the same drawing: neither overwrites the other, the later change is kept as a conflict copy', { skip }, async () => {
+  const a = await browser.newPage();
+  let b = null;
+  try {
+    await open(a);
+    b = await a.newTab();
+    await open(b);
+    const id = await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active');
+    const atA = await screen(a);
+    const atB = await screen(b);
+    // A background tab gets no frames and slow timers: each tab is brought to the front before it is used.
+    const front = async (p) => { await p.send('Page.bringToFront'); await p.eval('document.querySelector(".sk-editor").focus()'); };
+    const types = async (p, drawing) => JSON.parse(await stored(p, drawing)).elements.map((e) => e.type).join();
+    // B draws a box and saves it.
+    await front(b);
+    await b.eval('document.querySelector(".sk-editor").focus()');
+    await b.press('r');
+    await b.drag(atB(-200, -50), atB(-100, 50));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.deepEqual(JSON.parse(await stored(b, id)).elements.map((e) => e.type), ['rectangle']);
+    // A, still showing the drawing as it was, draws an ellipse: B's box is not overwritten.
+    await front(a);
+    await a.eval('document.querySelector(".sk-editor").focus()');
+    await a.press('o');
+    await a.drag(atA(100, -50), atA(200, 50));
+    await a.waitFor('document.getElementById("status").textContent.includes("changed in another tab")', 5000);
+    assert.deepEqual(JSON.parse(await stored(a, id)).elements.map((e) => e.type), ['rectangle'], 'B\'s version is where it was');
+    const list = await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list');
+    assert.equal(list.length, 2);
+    const copy = list.find((d) => d.id !== id);
+    assert.match(copy.name, /conflict copy/);
+    assert.deepEqual(JSON.parse(await stored(a, copy.id)).elements.map((e) => e.type), ['ellipse'], 'A\'s version is the copy');
+    // A goes on in its copy, B in the original: no more copies.
+    await a.press('r');
+    await a.drag(atA(100, 100), atA(200, 150));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await types(a, copy.id), 'ellipse,rectangle');
+    await front(b);
+    await b.press('r');
+    await b.drag(atB(-200, 100), atB(-100, 150));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await types(b, id), 'rectangle,rectangle');
+    assert.equal((await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list')).length, 2);
+    assert.deepEqual(a.errors, []);
+    assert.deepEqual(b.errors, []);
+  } finally {
+    await b?.close();
+    await a.close();
+  }
+});

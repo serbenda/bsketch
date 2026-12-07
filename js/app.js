@@ -49,21 +49,47 @@ try { saveIndex(storage, drawings); } catch { /* full storage: the open drawing 
 let scenes = null; // the scene store, once open
 const LIBRARY_ID = '_library';
 
+// The open drawing's text as this tab last read or wrote it: a save writes only if the stored one is still this
+// (see store.js, swap), so two tabs on the same drawing never overwrite each other's work.
+let base = null;
+
 // The open drawing as stored, or null.
 async function saved() {
+  base = null;
   try {
     const raw = await readActive(scenes, drawings);
+    base = raw;
     return raw ? parseScene(raw) : null;
   } catch {
     return null;
   }
 }
 
+// Saves the open drawing; true once it is safely stored. If another tab changed this drawing since this tab read
+// it, this tab's version is kept as a new drawing (a conflict copy), which this tab goes on with; the other tab's
+// version stays where it was. A failure says so and leaves the change waiting (see flush).
 async function store(scene) {
+  let text;
   try {
-    await scenes.set(drawings.active, serializeScene(scene));
+    text = serializeScene(scene);
+  } catch {
+    notify(t('This drawing passes what a file can hold, so it could not be saved.'));
+    return false;
+  }
+  try {
+    if (await scenes.swap(drawings.active, base, text)) {
+      base = text;
+      return true;
+    }
+    const name = `${activeOf(drawings)?.name || t('Drawing')} (${t('conflict copy')})`;
+    await createDrawing(storage, scenes, drawings, name, scene);
+    base = text;
+    renderDrawings();
+    notify(fill(t('This drawing was changed in another tab. Your version was kept as "{name}".'), { name: activeOf(drawings)?.name || name }));
+    return true;
   } catch {
     notify(t('Could not save in this browser. Use "Save" so you do not lose the drawing.'));
+    return false;
   }
 }
 // The file name for Save and exports: the open drawing's name.
@@ -103,14 +129,23 @@ function download(data, name, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-// Saves the open drawing now (not 400 ms later), before another one takes its place.
-async function flush() {
+// Saves the open drawing now (not 400 ms later), before another one takes its place. Resolves true when nothing
+// is left unsaved. The change stays waiting until it is safely stored: if saving fails, the caller stays on this
+// drawing (the notice offers "Save"), and the next change or flush tries again. Saves run one after another.
+let saving = Promise.resolve(true);
+function flush() {
   clearTimeout(timer);
-  if (!pending || !scenes) return;
+  saving = saving.then(saveNow, saveNow);
+  return saving;
+}
+async function saveNow() {
+  if (!pending) return true;
+  if (!scenes) return false;
   const scene = pending;
-  pending = null;
-  await store(scene);
-  try { touch(storage, drawings); } catch { /* see store() */ }
+  if (!(await store(scene))) return false;
+  if (pending === scene) pending = null; // a change made while saving is still waiting
+  try { touch(storage, drawings); } catch { /* the list's dates only */ }
+  return !pending;
 }
 // Shows the drawing that is open now (after creating, opening or deleting one).
 // While the next drawing loads (a few milliseconds) the canvas ignores input, so nothing drawn then is lost.
@@ -169,9 +204,12 @@ async function openFile(file) {
   } catch {
     return notify(t('That file is not a sketch or Excalidraw drawing.'));
   }
+  $('canvas').inert = true;
+  if (!(await flush())) {
+    $('canvas').inert = false;
+    return;
+  }
   try {
-    $('canvas').inert = true;
-    await flush();
     await createDrawing(storage, scenes, drawings, file.name.replace(/\.(sketch|excalidraw|json)$/i, ''), scene);
     await showActive();
     notify(fill(t('Opened "{name}": {n} elements.'), { name: file.name, n: scene.elements.length }));
@@ -182,9 +220,12 @@ async function openFile(file) {
 }
 
 $('new').addEventListener('click', async () => {
+  $('canvas').inert = true;
+  if (!(await flush())) {
+    $('canvas').inert = false;
+    return;
+  }
   try {
-    $('canvas').inert = true;
-    await flush();
     await createDrawing(storage, scenes, drawings, nextName(drawings, t('Drawing')));
     await showActive();
   } catch {
@@ -205,11 +246,19 @@ function renderDrawings() {
     b.addEventListener('click', async () => {
       if (d.id === drawings.active) return closeMenu();
       $('canvas').inert = true;
-      await flush();
-      try {
-        openDrawing(storage, drawings, d.id);
-      } catch {
-        notify(t('Could not save in this browser. Use "Save" so you do not lose the drawing.'));
+      // A drawing that couldn't be saved stays open (its notice offers "Save"), and so it does if the list can't
+      // be written.
+      let moved = false;
+      if (await flush()) {
+        try {
+          moved = openDrawing(storage, drawings, d.id);
+        } catch {
+          notify(t('Could not save in this browser. Use "Save" so you do not lose the drawing.'));
+        }
+      }
+      if (!moved) {
+        $('canvas').inert = false;
+        return;
       }
       await showActive();
       closeMenu();
@@ -231,8 +280,9 @@ $('delete').addEventListener('click', async () => {
   if (!d || !window.confirm(fill(t('Delete "{name}" from this browser? It can\'t be undone (Save it first if you want to keep a copy).'), { name: d.name }))) return;
   clearTimeout(timer);
   pending = null;
+  $('canvas').inert = true;
+  await saving; // a save under way finishes first, so it can't bring the drawing back
   try {
-    $('canvas').inert = true;
     await deleteDrawing(storage, scenes, drawings, d.id, `${t('Drawing')} 1`);
   } catch { /* the index already moved on; a scene left behind is harmless */ }
   await showActive();
@@ -395,9 +445,12 @@ for (const id of Object.keys(TEMPLATES)) {
   b.textContent = tpl.name;
   b.addEventListener('click', async () => {
     closeMenu();
+    $('canvas').inert = true;
+    if (!(await flush())) {
+      $('canvas').inert = false;
+      return;
+    }
     try {
-      $('canvas').inert = true;
-      await flush();
       await createDrawing(storage, scenes, drawings, tpl.name);
       await showActive();
       editor.insertText(tpl.text, { direction: tpl.direction, keepSelected: false });
@@ -464,7 +517,7 @@ for (const input of document.querySelectorAll('input[name="lang"]')) {
   input.addEventListener('change', () => {
     prefs = { ...prefs, lang: input.value };
     savePrefs(prefsStorage, prefs);
-    flush().then(() => location.reload());
+    flush().then((ok) => { if (ok) location.reload(); });
   });
 }
 
