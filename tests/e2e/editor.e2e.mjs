@@ -1587,3 +1587,35 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     await a.close();
   }
 });
+
+test('pictures: sizes read from the headers the browser writes, and a picture too big is refused before decoding', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // PNG, JPEG and WebP as this browser encodes them: the header gives the same size as decoding.
+    const sizes = await page.eval(`(async () => {
+      const E = await import('./js/scene.js');
+      const c = document.createElement('canvas');
+      c.width = 1234; c.height = 567;
+      c.getContext('2d').fillRect(0, 0, 10, 10);
+      return ['image/png', 'image/jpeg', 'image/webp'].map((t) => E.imageSize(c.toDataURL(t)));
+    })()`);
+    assert.deepEqual(sizes, [{ w: 1234, h: 567 }, { w: 1234, h: 567 }, { w: 1234, h: 567 }]);
+    // A PNG that says it is 20,000 × 20,000: refused with its own notice, never decoded.
+    await page.eval(`(() => {
+      const bytes = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x4e, 0x20, 0, 0, 0x4e, 0x20, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'huge.png', { type: 'image/png' }));
+      const input = document.querySelector('.sk-editor input[type=file][accept^="image"]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+      return true;
+    })()`);
+    await page.waitFor('document.getElementById("status").textContent.includes("too big to use")', 5000);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(JSON.parse(await stored(page) || '{"elements":[]}').elements.length, 0, 'nothing went in');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

@@ -11,7 +11,7 @@
 
 import * as E from './scene.js';
 import { createHistory } from './history.js';
-import { paintScene, measureWithCanvas, fontReady, onImageReady, toSvgElement, hasFlow } from './render.js';
+import { paintScene, measureWithCanvas, fontReady, onImageReady, forgetPictures, toSvgElement, hasFlow } from './render.js';
 import { textToElements } from './textdiagram.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -715,11 +715,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       r.readAsDataURL(file);
     });
   }
-  // A picture file → { data, w, h } ready to keep (scaled down if it is very big), or null if it isn't one we take.
+  // A picture file → { data, w, h } ready to keep (scaled down if it is very big), or null if it isn't one we take,
+  // or 'too_big' if it has too many pixels to decode safely (read from its header, before decoding).
   async function loadPicture(file) {
     const type = String(file?.type || '').replace('image/', '');
     if (!E.IMAGE_TYPES.includes(type) || file.size > 50 * 1024 * 1024) return null;
     const data = await readAsDataUrl(file);
+    if (!E.imageSize(data)) return null;
+    if (!E.imageFits(data)) return 'too_big';
     const img = new Image();
     img.src = data;
     await img.decode();
@@ -743,6 +746,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     try {
       pic = await loadPicture(file);
     } catch { /* not a picture the browser can read */ }
+    if (pic === 'too_big') {
+      onNotice(tr('That picture is too big to use (more than 50 megapixels).'));
+      return false;
+    }
     if (!pic) {
       onNotice(tr('That file is not a picture bsketch can use (PNG, JPEG, GIF or WebP).'));
       return false;
@@ -2175,6 +2182,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       alive = false;
       ro.disconnect();
       offImages();
+      forgetPictures(scene.files);
       clearTimeout(flowTimer);
       clearTimeout(laserTimer);
       clearInterval(timerTick);

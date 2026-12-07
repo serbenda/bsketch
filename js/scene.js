@@ -85,6 +85,89 @@ export const MAX_POINTS = 5000; // per line, arrow or pencil stroke
 export const MAX_TEXT = 10000; // characters per text
 export const isImageData = (v) => typeof v === 'string' && v.length <= MAX_IMAGE_CHARS && DATA_URL_RE.test(v);
 
+// --- A picture's size, read from its header (no decoding): PNG, GIF, JPEG and WebP, by their bytes rather than the
+// type the URL claims (browsers go by the bytes). Pictures too big to decode safely are refused before decoding:
+// inserting one says so, and one in a file is shown as a grey box (it stays in the file). ---
+export const MAX_IMAGE_PIXELS = 50_000_000; // a 48-megapixel phone photo fits; decoded, about 200 MB
+export const MAX_IMAGE_SIDE = 32768;
+// The first `n` bytes of a base64 data: URL, as a byte string ('' if it isn't one).
+function bytesOf(data, n = Infinity) {
+  const at = data.indexOf(',');
+  if (at < 0) return '';
+  const b64 = data.slice(at + 1, n === Infinity ? undefined : at + 1 + Math.ceil(n / 3) * 4);
+  try {
+    return atob(b64.length % 4 === 1 ? b64.slice(0, -1) : b64);
+  } catch {
+    return '';
+  }
+}
+const u16be = (b, i) => (b.charCodeAt(i) << 8) | b.charCodeAt(i + 1);
+const u16le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8);
+const u32be = (b, i) => ((b.charCodeAt(i) << 24) >>> 0) + (b.charCodeAt(i + 1) << 16) + (b.charCodeAt(i + 2) << 8) + b.charCodeAt(i + 3);
+const u24le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8) | (b.charCodeAt(i + 2) << 16);
+function jpegSize(b) {
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b.charCodeAt(i) !== 0xff) return null;
+    const m = b.charCodeAt(i + 1);
+    if (m === 0xff) { i += 1; continue; } // fill byte
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // markers without a length
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16be(b, i + 7), h: u16be(b, i + 5) };
+    if (m === 0xd9 || m === 0xda) return null; // the end, or the picture data, before any size
+    i += 2 + u16be(b, i + 2);
+  }
+  return null;
+}
+// A GIF's frames may be bigger than its "screen": browsers then grow the picture, so every frame is read.
+function gifSize(b) {
+  let w = u16le(b, 6);
+  let h = u16le(b, 8);
+  let i = 13 + (b.charCodeAt(10) & 0x80 ? 3 * 2 ** ((b.charCodeAt(10) & 7) + 1) : 0);
+  const blocks = () => {
+    while (i < b.length) {
+      const n = b.charCodeAt(i);
+      i += 1 + n;
+      if (!n) return;
+    }
+  };
+  while (i < b.length) {
+    const kind = b.charCodeAt(i);
+    if (kind === 0x3b) break; // the end
+    if (kind === 0x21) { i += 2; blocks(); continue; } // an extension
+    if (kind !== 0x2c || i + 10 > b.length) return null;
+    w = Math.max(w, u16le(b, i + 1) + u16le(b, i + 5));
+    h = Math.max(h, u16le(b, i + 3) + u16le(b, i + 7));
+    const flags = b.charCodeAt(i + 9);
+    i += 10 + (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0) + 1; // the frame, its colours, its LZW code size
+    blocks();
+  }
+  return { w, h };
+}
+export function imageSize(data) {
+  if (typeof data !== 'string' || !/^data:image\/[a-z]+;base64,/.test(data)) return null;
+  let b = bytesOf(data, 64);
+  let size = null;
+  if (b.startsWith('\x89PNG\r\n\x1a\n') && b.slice(12, 16) === 'IHDR') size = { w: u32be(b, 16), h: u32be(b, 20) };
+  else if (/^GIF8[79]a/.test(b)) size = gifSize(bytesOf(data));
+  else if (b.startsWith('RIFF') && b.slice(8, 12) === 'WEBP') {
+    const chunk = b.slice(12, 16);
+    if (chunk === 'VP8 ' && b.length >= 30) size = { w: u16le(b, 26) & 0x3fff, h: u16le(b, 28) & 0x3fff };
+    else if (chunk === 'VP8L' && b.length >= 25) {
+      const [b0, b1, b2, b3] = [21, 22, 23, 24].map((k) => b.charCodeAt(k));
+      size = { w: 1 + (b0 | ((b1 & 0x3f) << 8)), h: 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) };
+    } else if (chunk === 'VP8X' && b.length >= 30) size = { w: 1 + u24le(b, 24), h: 1 + u24le(b, 27) };
+  } else if (b.startsWith('\xff\xd8')) {
+    b = bytesOf(data, 256 * 1024);
+    size = jpegSize(b) || jpegSize(bytesOf(data));
+  }
+  return size && size.w > 0 && size.h > 0 ? size : null;
+}
+// Whether a picture can be decoded: its size is known and within the limits.
+export function imageFits(data) {
+  const s = imageSize(data);
+  return !!s && s.w <= MAX_IMAGE_SIDE && s.h <= MAX_IMAGE_SIDE && s.w * s.h <= MAX_IMAGE_PIXELS;
+}
+
 // The files a list of elements uses, taken from `files` (nothing else is kept).
 export function filesFor(elements, files) {
   if (!files) return {};

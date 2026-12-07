@@ -3,7 +3,7 @@
 // Paints a scene on a <canvas> or turns it into SVG (text to download, or DOM nodes to embed). The
 // drawing's texts never go in as HTML: they are escaped or set with textContent.
 
-import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './scene.js';
+import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, imageSize, imageFits, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './scene.js';
 import { toSvgD, tracePath } from './stroke.js';
 
 // Measures texts with a canvas (the handwriting font is narrower than the no-DOM estimate).
@@ -29,26 +29,65 @@ export function fontReady(doc) {
 }
 
 // Pictures, decoded once per data: URL. Painting needs them decoded: until then a picture is a grey box, and
-// onImageReady() tells the painter (the editor) to paint again.
-const pictures = new Map();
+// onImageReady() tells the painter (the editor) to paint again. A picture too big to decode safely (imageFits) is
+// never decoded and stays a grey box.
+// The decoded ones are kept up to PICTURE_CACHE_PIXELS (and 300 of them), the least recently painted going first;
+// one painted in the last few seconds stays even past the budget (on screen it would be decoded again at once,
+// over and over). An editor that is destroyed forgets its pictures (forgetPictures).
+export const PICTURE_CACHE_PIXELS = 2 ** 27; // about 134 million pixels, some 512 MB decoded
+const PICTURE_CACHE_COUNT = 300;
+const RECENT_MS = 5000;
+const pictures = new Map(); // data → { img, ready, failed, done, px, used }; in order of last use
+let cachedPixels = 0;
 const waiting = new Set();
 export function onImageReady(fn) {
   waiting.add(fn);
   return () => waiting.delete(fn);
 }
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+function drop(data) {
+  const p = pictures.get(data);
+  if (!p) return;
+  pictures.delete(data);
+  cachedPixels -= p.px;
+}
+function trimPictures() {
+  const old = now() - RECENT_MS;
+  for (const [data, p] of pictures) {
+    if (cachedPixels <= PICTURE_CACHE_PIXELS && pictures.size <= PICTURE_CACHE_COUNT) break;
+    if (p.used > old) break; // the rest were used even more recently
+    drop(data);
+  }
+}
 function picture(data) {
   if (!isImageData(data) || typeof Image === 'undefined') return null;
   let p = pictures.get(data);
-  if (!p) {
+  if (p) {
+    pictures.delete(data); // to the end: the most recently used
+    pictures.set(data, p);
+    p.used = now();
+    return p;
+  }
+  if (!imageFits(data)) {
+    p = { img: null, ready: false, failed: true, done: Promise.resolve(), px: 0, used: now() };
+  } else {
+    const { w, h } = imageSize(data);
     const img = new Image();
-    p = { img, ready: false, failed: false };
+    p = { img, ready: false, failed: false, px: w * h, used: now() };
     img.src = data;
     p.done = img.decode().then(() => { p.ready = true; }, () => { p.failed = true; }).then(() => { for (const fn of waiting) fn(); });
-    if (pictures.size > 300) pictures.delete(pictures.keys().next().value);
-    pictures.set(data, p);
   }
+  pictures.set(data, p);
+  cachedPixels += p.px;
+  trimPictures();
   return p;
 }
+// Forgets the decoded pictures of a scene (an editor being destroyed); they are decoded again if painted later.
+export function forgetPictures(files) {
+  for (const data of Object.values(files || {})) drop(data);
+}
+// How many pictures are kept decoded, and their pixels (for the tests).
+export const pictureCache = () => ({ count: pictures.size, pixels: cachedPixels });
 // Waits until every picture in the scene is decoded (for exports).
 export function imagesReady(scene) {
   return Promise.all(scene.elements.filter((e) => e.type === 'image').map((e) => picture(scene.files?.[e.fileId])?.done));
@@ -327,7 +366,8 @@ export function toSvgElement(doc, scene, { padding = 20, maxWidth = null, backgr
     }
     if (el.type === 'image') {
       const data = scene.files?.[el.fileId];
-      if (!isImageData(data)) continue;
+      // On the page (a library thumbnail), a picture too big to decode safely is left out.
+      if (!isImageData(data) || !imageFits(data)) continue;
       const ib = bounds(el);
       const c = center(el);
       const attrs = { href: data, x: ib.x, y: ib.y, width: ib.w, height: ib.h, preserveAspectRatio: 'none', opacity: el.opacity ?? 1 };

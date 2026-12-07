@@ -16,6 +16,29 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Pictures: size checked before decoding, a bounded cache
+- **Phase / issue:** P30 (finding 8 of the Codex audit)
+- **What:** `imageSize(data)` reads a picture's width and height from its header without decoding it (PNG's IHDR,
+  every GIF frame, JPEG's SOF markers, WebP's VP8, VP8L and VP8X), going by the bytes rather than the claimed type;
+  `imageFits` allows at most 50 megapixels and 32,768 pixels a side. Inserting a bigger picture says "too big to use"
+  before anything is decoded; one in a file stays in the file but is shown as a grey box and left out of library
+  thumbnails. The decoded pictures are kept up to about 134 million pixels and 300 pictures, least recently painted
+  first (one painted in the last 5 s stays, so pictures on screen are never decoded over and over), and an editor
+  that is destroyed forgets its scene's pictures (`forgetPictures`). New string in every language.
+- **Why:** a small file could declare a huge picture and make the browser allocate gigabytes when decoding it, and
+  the decoded pictures were kept by count only, across drawings and editors.
+- **Rejected:** decoding first and checking the size after (the allocation is what to avoid); a hard pixel budget
+  with no recency (pictures on screen past it would be decoded again on every paint); dropping too-big pictures from
+  files (the format is frozen: they stay, just not shown).
+- **Files:** js/scene.js, js/render.js, js/editor.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  docs/WORKLOG.md
+- **Commits:** fix: a picture's size is checked from its header before decoding, and decoded pictures are bounded
+- **Tested:** `npm test` 90 (each header, the bytes over the claimed type, broken headers, the limits; the cache with
+  a stand-in Image and clock: never decodes a too-big one, stays within budget, keeps what was just painted, forgets
+  an editor's); e2e in Chrome: the headers of PNG, JPEG and WebP as Chrome encodes them, and a 20,000 × 20,000 PNG
+  refused with its notice (fails on the old code).
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — Undo history bounded by size
 - **Phase / issue:** P30 (finding 6 of the Codex audit)
 - **What:** the undo and redo steps live in `js/history.js`: at most 200 steps and 64 Mi characters (about 128 MB)

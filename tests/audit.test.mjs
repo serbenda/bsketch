@@ -6,6 +6,7 @@ import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
 import { createHistory, MAX_STEPS, MAX_CHARS } from '../js/history.js';
+import { imagesReady, forgetPictures, pictureCache, PICTURE_CACHE_PIXELS } from '../js/render.js';
 
 // An object that counts how often it is read (a file with far more than can be kept must not be read past the limit).
 function counted(counter, value) {
@@ -174,4 +175,76 @@ test('undo history: bounded by size as well as by count, oldest first, the last 
   for (let i = 0; i < 40; i++) big.push(step + i);
   assert.ok(big.chars <= MAX_CHARS, `${big.chars}`);
   assert.ok(big.steps < 40);
+});
+
+// Picture headers built byte by byte (only the header matters: the size is read without decoding).
+const url = (type, bytes) => `data:image/${type};base64,${Buffer.from(bytes).toString('base64')}`;
+const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const le16 = (n) => [n & 255, (n >>> 8) & 255];
+const le24 = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255];
+const ascii = (t) => [...t].map((c) => c.charCodeAt(0));
+const pngOf = (w, h) => url('png', [0x89, ...ascii('PNG\r\n'), 0x1a, 0x0a, 0, 0, 0, 13, ...ascii('IHDR'), ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 1, 2, 3, 4, ...Array(20).fill(0)]);
+const jpegOf = (w, h) => url('jpeg', [0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc4, 0, 4, 0, 0, 0xff, 0xc2, 0, 17, 8, (h >> 8) & 255, h & 255, (w >> 8) & 255, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9]);
+const riff = (chunk, body) => url('webp', [...ascii('RIFF'), 0, 0, 0, 0, ...ascii('WEBP'), ...ascii(chunk), 0, 0, 0, 0, ...body]);
+
+test('pictures: the size is read from the header (PNG, JPEG, GIF, WebP), and too big ones are refused before decoding', () => {
+  assert.deepEqual(E.imageSize(pngOf(640, 480)), { w: 640, h: 480 });
+  assert.deepEqual(E.imageSize(jpegOf(4000, 3000)), { w: 4000, h: 3000 }, 'a progressive JPEG, after a Huffman table');
+  // A GIF whose one frame is bigger than its "screen": browsers grow the picture.
+  const gif = url('gif', [...ascii('GIF89a'), ...le16(10), ...le16(10), 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c, ...le16(5), ...le16(0), ...le16(30000), ...le16(20000), 0, 2, 1, 0, 0, 0x3b]);
+  assert.deepEqual(E.imageSize(gif), { w: 30005, h: 20000 });
+  assert.deepEqual(E.imageSize(riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, ...le16(1920), ...le16(1080)])), { w: 1920, h: 1080 });
+  const w = 1000;
+  const h = 700;
+  const bits = (w - 1) | ((h - 1) << 14);
+  assert.deepEqual(E.imageSize(riff('VP8L', [0x2f, bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255])), { w, h });
+  assert.deepEqual(E.imageSize(riff('VP8X', [0, 0, 0, 0, ...le24(9999), ...le24(4999)])), { w: 10000, h: 5000 });
+  // The bytes decide, not the type the URL claims.
+  assert.deepEqual(E.imageSize(pngOf(3, 2).replace('image/png', 'image/jpeg')), { w: 3, h: 2 });
+  for (const bad of ['data:image/png;base64,AAAA', 'data:image/png;base64,', 'x', null, pngOf(0, 10), url('jpeg', [0xff, 0xd8, 0xff, 0xda, 0, 2])]) assert.equal(E.imageSize(bad), null, String(bad).slice(0, 40));
+  assert.equal(E.imageFits(pngOf(8000, 6000)), true, 'a 48-megapixel photo');
+  assert.equal(E.imageFits(pngOf(10000, 10000)), false, '100 megapixels');
+  assert.equal(E.imageFits(pngOf(40000, 10)), false, 'too wide');
+  assert.equal(E.imageFits('data:image/png;base64,AAAA'), false, 'unknown size');
+});
+
+test('pictures: the decoded ones are bounded by pixels, and an editor that goes forgets its own', async () => {
+  // A stand-in for the browser's Image, counting what would be decoded.
+  const decoded = [];
+  globalThis.Image = class { decode() { decoded.push(this.src); return Promise.resolve(); } };
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  try {
+    const scene = (list) => ({ elements: list.map((_, i) => ({ type: 'image', fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+    // Too big: never decoded.
+    await imagesReady(scene([pngOf(20000, 20000)]));
+    assert.deepEqual(decoded, [], 'not decoded');
+    // Forty 36-megapixel pictures, each painted long after the last: the cache stays within its budget.
+    const many = Array.from({ length: 40 }, (_, i) => pngOf(6000, 6000 + i));
+    for (const d of many) {
+      clock += 10000;
+      await imagesReady(scene([d]));
+    }
+    assert.equal(decoded.length, 40);
+    assert.ok(pictureCache().pixels <= PICTURE_CACHE_PIXELS, `${pictureCache().pixels}`);
+    // Pictures painted together just now stay, even past the budget (they'd be decoded again at once otherwise).
+    const shown = scene(many.slice(0, 6));
+    await imagesReady(shown);
+    const before = decoded.length;
+    await imagesReady(shown);
+    assert.equal(decoded.length, before, 'not decoded again');
+    // Forgetting a scene's pictures.
+    const kept = pictureCache().count;
+    forgetPictures(shown.files);
+    assert.equal(pictureCache().count, kept - 6);
+    await imagesReady(shown);
+    assert.equal(decoded.length, before + 6, 'forgotten: decoded again when painted again');
+    forgetPictures(shown.files);
+    forgetPictures(scene(many).files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0 });
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
 });
