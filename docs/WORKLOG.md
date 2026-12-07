@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 review: the docs, and the security reviews on record
+- **Phase / issue:** P30, review round (item 9)
+- **What:** STATE says the pen is merged into `main` (PR #51) and not yet released, and that P30 and its review
+  round wait on `development`; P30's Result gets the review round and the new test counts. `pictureCache` in
+  `js/render.js` is marked test-only (done with item 7). README's project structure needs no change: no module was
+  added or removed in the end (`js/history.js` went back into `js/editor.js`). Security review on record: P30's
+  changes were reviewed by the security-reviewer and by a Codex adversarial review, in both rounds (the audit's fixes,
+  then this review round); the second round's findings are items 2–8 above (the JPEG header bypass among them,
+  Medium, reproduced and fixed).
+- **Why:** STATE still said the pen was waiting for its PR to `main`, which was merged, and the security reviews
+  had no record in the WORKLOG.
+- **Rejected:** a separate entry per review (one record of both rounds says the same).
+- **Files:** docs/STATE.md, docs/phases/P30-audit-fixes.md, docs/WORKLOG.md
+- **Commits:** docs: P30's review round, the pen merged, and the security reviews on record
+- **Tested:** `npm test` 95; e2e 46 in Chrome; Semgrep p/default clean; `scripts/check-records.sh` and its tests.
+- **Pending:** finding 4 (`.github/`, the owner's); the owner reviews and pushes.
+
 ## 2026-12-07 — P30 review: pictures already in a file show again, and decoding has a hard ceiling
 - **Phase / issue:** P30, review round (items 6 and 7)
 - **What:** in `js/render.js`, a decode starts only through `admit`: the least recently painted pictures go first

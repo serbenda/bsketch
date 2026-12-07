@@ -69,13 +69,19 @@ entry point, dependency or network access.
 <!-- Filled in with /close-phase. -->
 - **What was done:** findings 1–3 and 5–12 fixed (see WORKLOG, 2026-12-07): the format's limits kept by the editor
   (`overLimits`, undone with a notice) and refused by `serializeScene`; failed saves keep the change and the drawing
-  open; `swap` and conflict copies for two tabs; imports cut before mapping; repeated ids renamed; undo history in
-  `js/editor.js` (`createHistory`), bounded by size, pictures included; picture sizes read from headers, too-big ones never decoded, a pixel-bounded
-  cache and `forgetPictures`; `sw.js` uses `waitUntil`; `destroy()` removes its document listener; the 2.0.0 fixture
-  and a test requiring the current version's; tests for the pen's stylus paths. None of the findings was a false
-  positive.
+  open; `swap` and conflict copies for two tabs; imports cut before mapping; repeated ids renamed; undo history
+  (`createHistory`, in `js/editor.js`) bounded by size, pictures included; picture sizes read from headers, too-big
+  new ones refused, a pixel-bounded cache and `forgetPictures`; `sw.js` uses `waitUntil`; `destroy()` removes its
+  document listener; the 2.0.0 fixture and a test requiring the current version's; tests for the pen's stylus paths.
+  None of the findings was a false positive.
+- **Review round** (the coordinator's review, after the security-reviewer and Codex adversarial reviews): the undo
+  history back in `js/editor.js` (Snowlog copies the engine by name); pictures only the undo steps hold leave the
+  drawing and count in the history's budget; `mergeScenes` past a limit is a conflict (`limit`), never an over-limit
+  scene; localStorage saves under a Web Lock; the same change saved twice is a save; a JPEG's size read as libjpeg
+  reads its markers (a fake SOF behind FF 00 no longer hides the real one); pictures over 50 megapixels in a file
+  show again, one decode at a time, under a hard pixel ceiling; exports decode one picture at a time.
 - **How it was tested:** `npm test` 91 (new: `tests/audit.test.mjs`, 10 tests, and the format test); e2e 44 in
-  Chrome (6 new); Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
+  Chrome (6 new); after the review round, `npm test` 95 and e2e 46; Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
   `test-githooks.sh`.
 - **What was left out and why:** finding 4 (`.github/`, the owner's: see *Owner items*); refreshing an idle tab on
   focus and clamping moves past ±1,000,000 (see *Risks*).
