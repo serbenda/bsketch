@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — The two-tab test waits for what is stored
+- **Phase / issue:** P30 (PR #57's CI)
+- **What:** the e2e test "two tabs on the same drawing" now waits for the conflict copy to be in the drawings list
+  (up to 15 s), instead of waiting 5 s for the notice.
+- **Why:** on a slow CI runner the conflict save took longer than the wait, so the test failed though the code
+  worked; the notice also goes away after 3.5 s, so it is a poor thing to wait for.
+- **Rejected:** a longer wait for the notice (it still goes after 3.5 s).
+- **Files:** tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** test: the two-tab test waits for the conflict copy to be stored, not for the notice
+- **Tested:** the test locally in Chrome; the PR's CI.
+- **Pending:** —
+
 ## 2026-12-07 — serde_json 1.0.157 in the desktop app
 - **Phase / issue:** — (Dependencies check on PR #57)
 - **What:** `desktop/src-tauri/Cargo.lock` moves serde_json from 1.0.154 to 1.0.157 (same dependencies; version and

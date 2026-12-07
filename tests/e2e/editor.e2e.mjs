@@ -1562,7 +1562,8 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     await a.eval('document.querySelector(".sk-editor").focus()');
     await a.press('o');
     await a.drag(atA(100, -50), atA(200, 50));
-    await a.waitFor('document.getElementById("status").textContent.includes("changed in another tab")', 5000);
+    // What is stored, not the notice: it goes after 3.5 s, and a slow runner can take longer than that to save.
+    await a.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 2', 15000);
     assert.deepEqual(JSON.parse(await stored(a, id)).elements.map((e) => e.type), ['rectangle'], 'B\'s version is where it was');
     const list = await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list');
     assert.equal(list.length, 2);
