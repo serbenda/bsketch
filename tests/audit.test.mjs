@@ -57,3 +57,46 @@ test('duplicate element ids in a file: the first keeps its id, later ones get ne
   const valid = { ...file, elements: file.elements.map((e, i) => ({ ...e, id: `id${i}`, ...(e.startId ? { startId: 'id0' } : {}) })) };
   assert.deepEqual(E.parseScene(JSON.stringify(valid)).elements.map((e) => e.id), ['id0', 'id1', 'id2', 'id3']);
 });
+
+test('the format\'s limits: overLimits names the one passed, and serializeScene refuses an over-limit scene', () => {
+  const rect = (i) => ({ ...E.createElement('rectangle', i, 0), w: 10, h: 10 });
+  const at = (n) => ({ ...E.emptyScene(), elements: Array.from({ length: n }, (_, i) => rect(i)) });
+  assert.equal(E.overLimits(at(E.MAX_ELEMENTS)), null, 'exactly at the limit fits');
+  assert.equal(E.overLimits(at(E.MAX_ELEMENTS + 1)), 'elements');
+  assert.throws(() => E.serializeScene(at(E.MAX_ELEMENTS + 1)), (err) => err.message === 'over_limits' && err.limit === 'elements');
+  // What fits is written and opens again whole.
+  assert.equal(E.parseScene(E.serializeScene(at(E.MAX_ELEMENTS))).elements.length, E.MAX_ELEMENTS);
+
+  const stroke = (n) => ({ ...E.createElement('draw', 0, 0), points: Array.from({ length: n }, (_, i) => ({ x: i, y: 0 })) });
+  assert.equal(E.overLimits({ ...E.emptyScene(), elements: [stroke(E.MAX_POINTS)] }), null);
+  assert.equal(E.overLimits({ ...E.emptyScene(), elements: [stroke(E.MAX_POINTS + 1)] }), 'points');
+  const text = (n) => ({ ...E.createElement('text', 0, 0), text: 'x'.repeat(n) });
+  assert.equal(E.overLimits({ ...E.emptyScene(), elements: [text(E.MAX_TEXT)] }), null);
+  assert.equal(E.overLimits({ ...E.emptyScene(), elements: [text(E.MAX_TEXT + 1)] }), 'text');
+
+  // Pictures: how many and how big, counting only those the elements use.
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const pics = (n) => {
+    const files = {};
+    const elements = [];
+    for (let i = 0; i < n; i++) {
+      files[`f${i}`] = png;
+      elements.push({ ...E.createElement('image', i, 0), w: 1, h: 1, fileId: `f${i}` });
+    }
+    return { ...E.emptyScene(), elements, files };
+  };
+  assert.equal(E.overLimits(pics(E.MAX_FILES)), null);
+  assert.equal(E.overLimits(pics(E.MAX_FILES + 1)), 'pictures');
+  const big = `data:image/png;base64,${'A'.repeat(E.MAX_IMAGE_CHARS - 40)}`;
+  const heavy = (n) => ({ ...E.emptyScene(), elements: Array.from({ length: n }, (_, i) => ({ ...E.createElement('image', i, 0), w: 1, h: 1, fileId: `b${i}` })), files: Object.fromEntries(Array.from({ length: n }, (_, i) => [`b${i}`, `${big.slice(0, -1 - i)}A`])) });
+  assert.equal(E.overLimits(heavy(5)), null);
+  assert.equal(E.overLimits(heavy(7)), 'pictures', 'more than 60 MB of pictures');
+
+  // Libraries: items and pictures, as parseLibrary keeps them.
+  const item = (fileId, data) => ({ id: fileId, name: '', elements: [{ ...E.createElement('image', 0, 0), w: 1, h: 1, fileId }], files: { [fileId]: data } });
+  assert.equal(E.libraryOverLimits(Array.from({ length: E.MAX_LIBRARY_ITEMS }, (_, i) => item(`i${i}`, png))), null);
+  assert.equal(E.libraryOverLimits(Array.from({ length: E.MAX_LIBRARY_ITEMS + 1 }, (_, i) => item(`i${i}`, png))), 'items');
+  const heavyLib = Array.from({ length: 7 }, (_, i) => item(`h${i}`, big));
+  assert.equal(E.libraryOverLimits(heavyLib), 'pictures');
+  assert.equal(E.parseLibrary(E.serializeLibrary(heavyLib)).length, 6, 'parseLibrary would drop the seventh: what libraryOverLimits prevents');
+});

@@ -16,6 +16,29 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — The format's limits kept while drawing
+- **Phase / issue:** P30 (finding 1 of the Codex audit)
+- **What:** `overLimits(scene)` says which of the format's limits a drawing passes (20,000 elements, 5,000 points per
+  line, 10,000 characters per text, 500 pictures, 60 MB of pictures), and `serializeScene` throws `over_limits`
+  instead of writing such a drawing. The editor checks when a change closes (`changed()`): one that would pass a limit
+  is undone at once, with a notice. That covers every way in (duplicate, draw, paste, text to diagram, pictures,
+  library items, Ctrl+arrow keys). A pencil stroke stops growing at 5,000 points (with the notice) and the text box
+  takes at most 10,000 characters. The library keeps its pictures within 60 MB when an item is added or a library
+  imported: what doesn't fit is left out with the "library is full" notice (before, importing dropped the oldest
+  items past 200 without a word). Save says so if the drawing can't be written. New strings in every language.
+- **Why:** the editor could save a drawing bigger than the format allows, and opening it again cut it without a word
+  (duplicating 11,000 elements lost 2,000 on the next open).
+- **Rejected:** checking each action on its own (easy to miss one; the check when a change closes covers them all);
+  cutting the drawing to the limits when saving (that is the silent loss being fixed); a check on coordinates
+  beyond ±1,000,000 (not among the findings; noted in the phase).
+- **Files:** js/scene.js, js/editor.js, js/app.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  docs/WORKLOG.md
+- **Commits:** fix: a change that would pass the format's limits is undone with a notice, never saved and cut
+- **Tested:** `npm test` 85 (limits at and past each boundary, `serializeScene` refusing, libraries as `parseLibrary`
+  keeps them); e2e in Chrome: duplicating 19,999 elements, the 20,001st rectangle, a 5,200-move pencil stroke and a
+  10,050-character text (fails on the old code).
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — Opening files: cut before mapping, and duplicate ids
 - **Phase / issue:** P30 (findings 5 and 7 of the Codex audit)
 - **What:** `fromExcalidraw` cuts an element's points to 5,000 before turning them into objects, and `parseLibrary`

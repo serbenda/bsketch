@@ -244,7 +244,13 @@ $('file').addEventListener('change', (ev) => {
   if (file) openFile(file);
 });
 $('save').addEventListener('click', () => {
-  download(serializeScene(editor.getScene()), `${fileName()}.sketch`, 'application/json');
+  let text;
+  try {
+    text = serializeScene(editor.getScene());
+  } catch {
+    return notify(t('This drawing passes what a file can hold, so it could not be saved.'));
+  }
+  download(text, `${fileName()}.sketch`, 'application/json');
   notify(t('Downloaded. You can open it again with "Open…".'));
 });
 // What PNG and SVG export: the whole drawing, or only the selection when that box is ticked. A selected frame

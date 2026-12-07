@@ -1429,3 +1429,76 @@ test('a drawing that stopped the page while being shown is not opened again on t
     await page.close();
   }
 });
+
+// --- P30: fixes from the Codex audit (2026-12-07) ---
+
+// Opens a drawing made in the page (a .sketch file with these elements) as a new drawing.
+async function openMade(page, elementsJs, name = 'made.sketch') {
+  await page.eval(`(() => {
+    const elements = ${elementsJs};
+    const file = new File([JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements })], ${JSON.stringify(name)});
+    const dt = new DataTransfer(); dt.items.add(file);
+    const f = document.getElementById('file'); f.files = dt.files; f.dispatchEvent(new Event('change'));
+  })()`);
+  await page.waitFor(`document.getElementById("status").textContent.includes(${JSON.stringify(name)}) && !document.getElementById("canvas").inert`, 60000);
+}
+const statusText = (page) => page.eval('document.getElementById("status").textContent');
+
+test('the format\'s limits: a change that would pass them is not done, with a notice', { skip, timeout: 120000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // 19,999 elements: one more fits, two don't; duplicating them all doesn't.
+    await openMade(page, `Array.from({ length: 19999 }, (_, i) => ({ id: 'e' + i, type: 'rectangle', x: (i % 200) * 20, y: Math.floor(i / 200) * 20, w: 10, h: 10, seed: i }))`);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('a', { ctrl: true });
+    await page.press('d', { ctrl: true });
+    assert.match(await statusText(page), /go past what a drawing can hold/);
+    assert.equal((await scene(page)).elements.length, 19999, 'duplicating everything was not done');
+    await page.press('Escape');
+    await page.press('r');
+    await page.drag(at(-300, -300), at(-250, -250));
+    assert.equal((await scene(page)).elements.length, 20000, 'the 20,000th fits');
+    await page.eval('document.getElementById("status").textContent = ""');
+    await page.press('r');
+    await page.drag(at(-300, -200), at(-250, -150));
+    assert.match(await statusText(page), /go past what a drawing can hold/);
+    assert.equal((await scene(page)).elements.length, 20000, 'the 20,001st is not');
+    await page.press('z', { ctrl: true });
+    assert.equal((await scene(page)).elements.length, 19999, 'undo still goes back one step');
+
+    // A pencil stroke stops at 5,000 points.
+    await page.click('#menu-button');
+    await page.click('#new');
+    await page.waitFor('!document.getElementById("canvas").inert && JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 3');
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('p');
+    // 5,200 moves sent by the page itself (through the DevTools protocol each one waits for a frame).
+    const a = at(-200, 0);
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const ev = (type, i, buttons) => c.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: ${a.x} + (i % 400), clientY: ${a.y} + Math.floor(i / 400), bubbles: true, cancelable: true }));
+      ev('pointerdown', 0, 1);
+      for (let i = 1; i <= 5200; i++) ev('pointermove', i, 1);
+      ev('pointerup', 5200, 0);
+      return true;
+    })()`);
+    assert.match(await statusText(page), /go past what a drawing can hold/, 'the stroke says it is full');
+    const stroke = (await scene(page)).elements.find((e) => e.type === 'draw');
+    assert.ok(stroke, 'the stroke is kept');
+    assert.ok(stroke.points.length <= 5000 && stroke.points.length > 4000, `points: ${stroke.points.length}`);
+
+    // A text holds at most 10,000 characters.
+    await page.press('t');
+    await page.mouseClick(at(0, 150));
+    await page.waitFor('!document.querySelector(".sk-textbox").hidden');
+    await page.send('Input.insertText', { text: 'x'.repeat(10050) });
+    await page.press('Escape');
+    const text = (await scene(page)).elements.find((e) => e.type === 'text');
+    assert.equal(text.text.length, 10000);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

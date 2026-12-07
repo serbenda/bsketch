@@ -1148,7 +1148,35 @@ function withFiles(scene, files) {
   return out;
 }
 
+// Which of the format's limits a scene passes ('elements', 'points', 'text', 'pictures'), or null if it fits. A
+// scene that passes one would lose something when opened again (opening cuts a file to them), so the editor undoes
+// a change that would pass one, and serializeScene refuses to write it.
+export function overLimits(scene) {
+  const els = scene?.elements || [];
+  if (els.length > MAX_ELEMENTS) return 'elements';
+  for (const e of els) {
+    if (Array.isArray(e.points) && e.points.length > MAX_POINTS) return 'points';
+    if (typeof e.text === 'string' && e.text.length > MAX_TEXT) return 'text';
+  }
+  // The pictures as they would be written.
+  const files = Object.values(filesFor(els, scene.files));
+  if (files.length > MAX_FILES || files.reduce((n, v) => n + v.length, 0) > MAX_FILES_CHARS) return 'pictures';
+  return null;
+}
+
+// Characters of the pictures some elements use, as they would be written.
+export const pictureChars = (elements, files) => Object.values(filesFor(elements, files)).reduce((n, v) => n + v.length, 0);
+
+// The same for a library: at most MAX_LIBRARY_ITEMS items, and their pictures within one drawing's limit (as
+// parseLibrary keeps them).
+export function libraryOverLimits(items) {
+  if (items.length > MAX_LIBRARY_ITEMS) return 'items';
+  return items.reduce((n, it) => n + pictureChars(it.elements, it.files), 0) > MAX_FILES_CHARS ? 'pictures' : null;
+}
+
 export function serializeScene(scene) {
+  const over = overLimits(scene);
+  if (over) throw Object.assign(new Error('over_limits'), { limit: over });
   const files = filesFor(scene.elements, scene.files);
   const data = { type: FORMAT, version: VERSION, background: scene.background, elements: scene.elements };
   if (Object.keys(files).length) data.files = files;

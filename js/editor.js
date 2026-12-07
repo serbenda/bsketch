@@ -129,7 +129,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     + 'Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; '
     + 'arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.');
   const canvas = ui('canvas', { class: 'sk-canvas', 'aria-label': 'Drawing canvas' });
-  const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true });
+  const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true, maxlength: String(E.MAX_TEXT) });
   const status = ui('div', { class: 'sk-sr', 'aria-live': 'polite' });
   const toolButtons = new Map();
   const imageInput = ui('input', { type: 'file', accept: IMAGE_ACCEPT, hidden: true, 'aria-label': 'Insert an image' });
@@ -481,12 +481,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // ended up changing nothing leaves no undo step and keeps the redo stack. Several commits before one
   // changed() (a double click that opens a text) are a single step.
   let pending = false;
+  // Whether the drawing already passed the format's limits when the step opened (a scene an embedder passed in):
+  // then a change isn't undone for it, or nothing could be changed.
+  let overBefore = false;
   // A step keeps the elements and the canvas background.
   const snapshot = () => JSON.stringify({ background: scene.background, elements: scene.elements });
   function commit() {
     if (pending) return;
     undo.push(snapshot());
     if (undo.length > 200) undo.shift();
+    overBefore = !!E.overLimits(scene);
     pending = true;
   }
   // Drops the step opened by commit() (the change was cancelled).
@@ -495,7 +499,22 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     undo.pop();
     pending = false;
   }
+  // What a drawing can hold (docs/FORMAT.md). A change that would pass it is undone with this notice, instead of
+  // being saved and cut the next time the drawing opens.
+  const tooBig = () => onNotice(tr('That would go past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it was not done.'));
   function changed() {
+    if (pending && !overBefore && E.overLimits(scene)) {
+      pending = false;
+      const s = JSON.parse(undo.pop());
+      scene.elements = s.elements;
+      scene.background = s.background;
+      selected = new Set([...selected].filter((id) => byId(id)));
+      announce();
+      tooBig();
+      redraw();
+      syncPanel();
+      return;
+    }
     if (pending) {
       pending = false;
       if (undo[undo.length - 1] === snapshot()) undo.pop();
@@ -839,7 +858,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const c = viewCenter();
     finishText();
     commit();
-    const t = { ...E.createElement('text', c.x, c.y, { ...style, fill: 'transparent' }), text: text.replace(/\s+$/, '').slice(0, 10000) };
+    const t = { ...E.createElement('text', c.x, c.y, { ...style, fill: 'transparent' }), text: text.replace(/\s+$/, '').slice(0, E.MAX_TEXT) };
     addElements([t]);
     changed();
   });
@@ -893,7 +912,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     await loadLibrary();
     if (libItems.length >= E.MAX_LIBRARY_ITEMS) return onNotice(tr('The library is full: remove something first.'));
     const elements = structuredClone(s);
-    libItems = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    const next = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    // Its pictures must fit with the rest, or the library would lose items the next time it opens.
+    if (E.libraryOverLimits(next)) return onNotice(tr('The library is full: remove something first.'));
+    libItems = next;
     renderLibrary();
     await saveLibrary();
   }
@@ -939,10 +961,24 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       return onNotice(tr('That file is not a library.'));
     }
     await loadLibrary();
-    libItems = [...items, ...libItems].slice(0, E.MAX_LIBRARY_ITEMS);
+    // What fits (items and pictures) goes in first, in order; the rest is left out and the notice says so. (Before,
+    // the oldest items were dropped to make room, and lost without a word.)
+    let room = E.MAX_LIBRARY_ITEMS - libItems.length;
+    let chars = E.MAX_FILES_CHARS - libItems.reduce((n, it) => n + E.pictureChars(it.elements, it.files), 0);
+    const fit = [];
+    for (const it of items) {
+      const size = E.pictureChars(it.elements, it.files);
+      if (room <= 0 || size > chars) continue;
+      fit.push(it);
+      room -= 1;
+      chars -= size;
+    }
+    const full = fit.length < items.length ? ` ${tr('The library is full: remove something first.')}` : '';
+    if (!fit.length) return onNotice(full.trim());
+    libItems = [...fit, ...libItems];
     renderLibrary();
     await saveLibrary();
-    onNotice(tr('Added to the library: {n}.').replace('{n}', items.length));
+    onNotice(tr('Added to the library: {n}.').replace('{n}', fit.length) + full);
   });
 
   // Moves some elements. An arrow moved without its shape is no longer attached to it; `keep` is
@@ -1514,7 +1550,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     textBox.hidden = true;
     const t = byId(id);
     if (!t) return;
-    const text = textBox.value.replace(/\s+$/, '');
+    const text = textBox.value.replace(/\s+$/, '').slice(0, E.MAX_TEXT);
     if (!text.trim()) {
       update(scene.elements.filter((e) => e.id !== id));
       selected.delete(id);
@@ -1798,7 +1834,15 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       let dy = q.y - start.y;
       const list = scene.elements.map((e) => {
         if (e.id !== action.id) return e;
-        if (e.type === 'draw') return { ...e, points: [...e.points, { x: dx, y: dy }] };
+        if (e.type === 'draw') {
+          // A stroke holds at most MAX_POINTS points (more would be cut when the drawing opens again).
+          if (e.points.length >= E.MAX_POINTS) {
+            if (!action.full) tooBig();
+            action.full = true;
+            return e;
+          }
+          return { ...e, points: [...e.points, { x: dx, y: dy }] };
+        }
         if (e.type === 'line' || e.type === 'arrow') {
           if (ev.shiftKey) {
             // Angles in 15-degree steps.
