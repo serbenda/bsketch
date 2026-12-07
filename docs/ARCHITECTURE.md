@@ -44,7 +44,10 @@ flowchart LR
   to the browser writes only over the text the tab read (`swap`); otherwise the tab's version becomes a conflict copy,
   and a save that fails keeps the change waiting.
 - **Snowlog** mounts the editor and stores the scene's JSON encrypted; it uses `mergeScenes` to join changes
-  from two devices.
+  from two devices. Contract for an embedder: `serializeScene` throws `over_limits` (with `limit`) for a scene past
+  the format's limits, so it must be caught like a failed save; `mergeScenes` never returns such a scene from two
+  that fit: when their union would pass a limit it returns mine alone, `conflict: true` and `limit`, and the
+  other version is kept apart like any conflict.
 
 ## External sources
 | Source | What it provides | License | If it fails… |

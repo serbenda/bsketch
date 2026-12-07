@@ -79,7 +79,9 @@ Last updated: 2026-12-07
 
 ## Next
 1. The owner tries the pen on a tablet with a stylus; then merge and release.
-2. Snowlog takes the pen in its next engine update (`scripts/update-sketch.mjs`, R-004).
+2. Snowlog takes the pen and P30 in its next engine update (`scripts/update-sketch.mjs`, R-004): its save, and its
+   merge-and-save, must catch `serializeScene`'s `over_limits` like a failed save, and treat `mergeScenes`'s
+   `limit` as a conflict (keep the other version apart), see ARCHITECTURE's Snowlog bullet.
 3. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision

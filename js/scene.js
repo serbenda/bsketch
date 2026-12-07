@@ -1027,7 +1027,10 @@ function sameAs(el, out) {
 
 // Three-way merge of two versions of a drawing (mine and another device's) from the one both started
 // from, element by element by id. If both changed the same element differently, mine wins and
-// `conflict` is true (the caller can keep the other version separately).
+// `conflict` is true (the caller can keep the other version separately). If the union would pass the format's
+// limits, the result is mine alone with `conflict` true and `limit` naming the limit: what theirs adds stays in
+// their version, for the caller to keep like any conflict, and the result is never a scene serializeScene refuses
+// (unless mine already was).
 export function mergeScenes(base, mine, theirs) {
   const key = (e) => JSON.stringify(e);
   const B = new Map(base.elements.map((e) => [e.id, key(e)]));
@@ -1073,6 +1076,8 @@ export function mergeScenes(base, mine, theirs) {
   const scene = { ...mine, background: bg, elements };
   if (Object.keys(files).length) scene.files = files;
   else delete scene.files;
+  const limit = overLimits(scene);
+  if (limit) return { scene: mine, conflict: true, limit };
   return { scene, conflict };
 }
 

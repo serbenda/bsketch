@@ -70,7 +70,7 @@ entry point, dependency or network access.
 - **What was done:** findings 1–3 and 5–12 fixed (see WORKLOG, 2026-12-07): the format's limits kept by the editor
   (`overLimits`, undone with a notice) and refused by `serializeScene`; failed saves keep the change and the drawing
   open; `swap` and conflict copies for two tabs; imports cut before mapping; repeated ids renamed; undo history in
-  `js/history.js`, bounded by size; picture sizes read from headers, too-big ones never decoded, a pixel-bounded
+  `js/editor.js` (`createHistory`), bounded by size, pictures included; picture sizes read from headers, too-big ones never decoded, a pixel-bounded
   cache and `forgetPictures`; `sw.js` uses `waitUntil`; `destroy()` removes its document listener; the 2.0.0 fixture
   and a test requiring the current version's; tests for the pen's stylus paths. None of the findings was a false
   positive.

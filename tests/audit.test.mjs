@@ -130,6 +130,58 @@ test('saving: a store writes only over what this tab read (or nothing), never ov
   }
 });
 
+test('saving: the same change made in two tabs is a save, not a conflict', async () => {
+  for (const store of [S.memoryStore(), S.webStore(fakeStorage())]) {
+    await store.swap('d1', null, 'base');
+    assert.equal(await store.swap('d1', 'base', 'same'), true, `${store.kind}: one tab saves`);
+    assert.equal(await store.swap('d1', 'base', 'same'), true, 'the other tab made the same change: nothing to keep apart');
+    assert.equal(await store.get('d1'), 'same');
+    assert.equal(await store.swap('d1', 'base', 'other'), false, 'a different change is still a conflict');
+  }
+});
+
+test('saving: in localStorage, the read-compare-write holds a Web Lock per drawing (and works without one)', async (t) => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => Object.defineProperty(globalThis, 'navigator', real));
+  const names = [];
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const locks = { request: async (name, fn) => { names.push(name); await held; return fn(); } };
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true, writable: true });
+  const storage = fakeStorage();
+  const store = S.webStore(storage);
+  const saving = store.swap('d1', null, 'mine');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(names, ['bsketch-scene-d1'], 'the lock is per drawing');
+  assert.equal(storage.getItem(S.itemKey('d1')), null, 'nothing is read or written before the lock is held');
+  release();
+  assert.equal(await saving, true);
+  assert.equal(storage.getItem(S.itemKey('d1')), 'mine');
+
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true, writable: true });
+  assert.equal(await store.swap('d1', 'mine', 'again'), true, 'without navigator.locks, as before');
+  assert.equal(storage.getItem(S.itemKey('d1')), 'again');
+});
+
+test('merging: two valid versions whose union passes a limit give mine alone and a conflict, never an over-limit scene', () => {
+  const rect = (i) => ({ ...E.createElement('rectangle', i, 0), w: 10, h: 10 });
+  const base = { ...E.emptyScene(), elements: Array.from({ length: E.MAX_ELEMENTS - 10 }, (_, i) => rect(i)) };
+  const mine = { ...base, elements: [...base.elements, ...Array.from({ length: 10 }, (_, i) => rect(i))] };
+  const theirs = { ...base, elements: [...base.elements, ...Array.from({ length: 10 }, (_, i) => rect(i))] };
+  assert.equal(E.overLimits(mine), null);
+  assert.equal(E.overLimits(theirs), null);
+  const out = E.mergeScenes(base, mine, theirs);
+  assert.equal(out.conflict, true, 'what theirs adds is kept apart by the caller, like any conflict');
+  assert.equal(out.limit, 'elements');
+  assert.equal(out.scene, mine);
+  assert.doesNotThrow(() => E.serializeScene(out.scene), 'and the result can be saved');
+  // Within the limits, nothing changes.
+  const small = E.mergeScenes(base, mine, base);
+  assert.equal(small.conflict, false);
+  assert.equal(small.limit, undefined);
+  assert.equal(small.scene.elements.length, E.MAX_ELEMENTS);
+});
+
 test('saving: a new or opened drawing changes the list in memory only once the list is stored', async () => {
   const storage = fakeStorage();
   const store = S.memoryStore();

@@ -19,6 +19,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   "… (conflict copy)" in the list of drawings.
 - A file whose elements repeat an id opens with the repeats given new ids, so deleting one no longer deletes another.
 - The service worker finishes keeping each file before it stops, so an offline start gets the latest one.
+- Two tabs that save the same change no longer make a conflict copy, and in browsers without IndexedDB two tabs'
+  saves of one drawing take turns (a Web Lock), so neither can pass the other's check.
+- For embedders (Snowlog): `serializeScene` throws `over_limits` for a scene past the format's limits, so catch it
+  like a failed save; `mergeScenes` of two scenes that fit never gives one that doesn't: if their union would pass a
+  limit, the result is mine alone with `conflict: true` and `limit`, and the other version is kept like a conflict.
 
 ### Security
 - Less memory for a hostile or huge file: Excalidraw points and library items are cut before they are read; the undo

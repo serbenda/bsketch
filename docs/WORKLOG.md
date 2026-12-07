@@ -16,6 +16,28 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 review: merges within the limits, saves under a lock, the same change is a save
+- **Phase / issue:** P30, review round (items 2, 3 and 4)
+- **What:** `mergeScenes` checks the union with `overLimits`: past a limit it returns mine alone, `conflict: true`
+  and `limit`, so a merge of two scenes that fit never gives one `serializeScene` refuses. `webStore.swap` runs its
+  read-compare-write inside `navigator.locks.request('bsketch-scene-<id>')` (`locked`); without `navigator.locks` it
+  runs as before, with a comment saying what that leaves. Every store's `swap` (IndexedDB, localStorage, memory)
+  resolves true when what is stored is already the text being written. The embedder contract (`over_limits` caught
+  like a failed save, `limit` kept like a conflict) is in ARCHITECTURE's Snowlog bullet, the CHANGELOG and STATE.
+- **Why:** Snowlog's merge-and-save could join two valid scenes into one serializeScene refuses on every save;
+  localStorage's read and write are two calls that two tabs could interleave; and two tabs making the same change
+  got a needless conflict copy.
+- **Rejected:** a Web Lock around the IndexedDB swap too (its readwrite transactions over one store already run one
+  at a time, so the lock would add a round trip and nothing else); cutting the merged scene to fit (it would drop
+  someone's elements silently).
+- **Files:** js/scene.js, js/store.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/ARCHITECTURE.md,
+  CHANGELOG.md, docs/STATE.md, docs/phases/P30-audit-fixes.md, docs/WORKLOG.md
+- **Commits:** fix: a merge past the limits is a conflict, saves to localStorage take a lock, and the same change twice is a save
+- **Tested:** `npm test`: three new tests in `tests/audit.test.mjs` (merge past the elements limit; the lock held
+  before any read, and no lock; the same change in memory and localStorage), each failing without its fix; e2e in
+  Chrome: IndexedDB and localStorage (with the browser's real Web Locks) save the same change as a save.
+- **Pending:** the rest of the review round.
+
 ## 2026-12-07 — P30 review: undo steps back in the editor, and pictures that leave go
 - **Phase / issue:** P30, review round (items 1 and 8)
 - **What:** `createHistory` (with `MAX_STEPS`, `MAX_CHARS`) moves from `js/history.js` into `js/editor.js`, and

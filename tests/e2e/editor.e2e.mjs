@@ -1580,6 +1580,25 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     await new Promise((r) => setTimeout(r, 600));
     assert.equal(await types(b, id), 'rectangle,rectangle');
     assert.equal((await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list')).length, 2);
+    // The same change saved by both: a save in every store this browser has (IndexedDB, and localStorage under its
+    // Web Lock), not a conflict.
+    const same = await a.eval(`(async () => {
+      const S = await import('./js/store.js');
+      const out = {};
+      for (const store of [await S.openSceneStore(indexedDB, null), S.webStore(localStorage)]) {
+        const r = [];
+        r.push(await store.swap('e2e-same', null, 'base'));
+        r.push(await store.swap('e2e-same', 'base', 'same'));
+        r.push(await store.swap('e2e-same', 'base', 'same'));
+        r.push(await store.swap('e2e-same', 'base', 'other'));
+        r.push(await store.get('e2e-same'));
+        await store.remove('e2e-same');
+        out[store.kind] = r;
+      }
+      out.locks = typeof navigator.locks?.request;
+      return out;
+    })()`);
+    assert.deepEqual(same, { indexeddb: [true, true, true, false, 'same'], localstorage: [true, true, true, false, 'same'], locks: 'function' });
     assert.deepEqual(a.errors, []);
     assert.deepEqual(b.errors, []);
   } finally {
