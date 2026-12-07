@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — serde_json 1.0.157 in the desktop app
+- **Phase / issue:** — (Dependencies check on PR #57)
+- **What:** `desktop/src-tauri/Cargo.lock` moves serde_json from 1.0.154 to 1.0.157 (same dependencies; version and
+  checksum from the crates.io index).
+- **Why:** two advisories published today (RUSTSEC-2026-0649 and RUSTSEC-2026-0650) made OSV-Scanner fail the
+  Dependencies check; 1.0.157 fixes both.
+- **Rejected:** ignoring them in `osv-scanner.toml` (a fixed version exists); waiting for Dependabot (it blocks the PR).
+- **Files:** desktop/src-tauri/Cargo.lock, docs/WORKLOG.md
+- **Commits:** build: serde_json 1.0.157 in the desktop app (RUSTSEC-2026-0649, RUSTSEC-2026-0650)
+- **Tested:** the Dependencies check on the PR; the desktop builds in CI (Linux, Windows).
+- **Pending:** —
+
 ## 2026-12-07 — P30 review: the docs, and the security reviews on record
 - **Phase / issue:** P30, review round (item 9)
 - **What:** STATE says the pen is merged into `main` (PR #51) and not yet released, and that P30 and its review
