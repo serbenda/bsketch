@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Tests for the presentation pen's tablet paths
+- **Phase / issue:** P30 (finding 12 of the Codex audit)
+- **What:** an e2e walkthrough of the pen with a stylus (`pointerType: "pen"` through DevTools): a finger draws
+  before any stylus, the stylus draws, touches are then ignored; `pointercancel` ends the stroke so later moves of
+  that pointer draw nothing; one coalesced batch of 21,990 points (19,990 in one place, then a sweep) stops at the
+  20,000-point cap inside the batch, and a full slide takes no new stroke until cleared; each slide keeps its own ink.
+- **Why:** the existing pen test used the mouse only, so a regression in the stylus, touch, coalesced-batch or cancel
+  paths would have passed CI.
+- **Rejected:** a test hook in the editor to read the ink (the pixels on the canvas say it without changing the code).
+- **Files:** tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** test: the presentation pen with a stylus, touches, a coalesced batch over the cap and pointercancel
+- **Tested:** e2e in Chrome; checked against three broken copies of the editor (touch suppression removed, the cap
+  checked outside the batch, `pointercancel` not handled): each one fails it.
+- **Pending:** the owner still tries the pen on a real tablet.
+
 ## 2026-12-07 — destroy() removes the editor's document listener
 - **Phase / issue:** P30 (finding 10 of the Codex audit)
 - **What:** the editor's `fullscreenchange` handler is a named function, removed from `document` in `destroy()`.

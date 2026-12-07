@@ -1648,3 +1648,103 @@ test('an editor that is destroyed leaves no listener on the document', { skip },
     await page.close();
   }
 });
+
+test('the presentation pen with a stylus: touches ignored after it, the cap inside a coalesced batch, pointercancel, slides', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // Two frames, so two slides.
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('Escape');
+    const before = await scene(page);
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    await page.press('p');
+    await page.eval(`(() => { document.querySelector('.sk-canvas').addEventListener('pointerdown', (e) => { window.__pointer = e.pointerId; }, true); return true; })()`);
+    const at = await screen(page);
+    const px = (x, y) => page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.querySelector('.sk-canvas'); const r = c.getBoundingClientRect(); const k = c.width / r.width; const p = c.getContext('2d').getImageData(Math.round((r.width / 2 + ${x}) * k), Math.round((r.height / 2 + ${y}) * k), 1, 1).data; done([p[0], p[1], p[2]]); })))`);
+    const red = async (x, y) => { const [r, g, b] = await px(x, y); return r > 180 && g < 110 && b < 110; };
+    const mouse = (type, p, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, pointerType: 'pen', ...extra });
+    // A stylus stroke: pressed, moved, lifted.
+    async function pen(a, b, { lift = true } = {}) {
+      await mouse('mouseMoved', a);
+      await mouse('mousePressed', a, { button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 1; i <= 8; i++) await mouse('mouseMoved', { x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }, { button: 'left', buttons: 1 });
+      if (lift) await mouse('mouseReleased', b, { button: 'left', buttons: 0, clickCount: 1 });
+    }
+    async function finger(a, b) {
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+      for (let i = 1; i <= 8; i++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    // Before any stylus, a finger draws.
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await finger(at(-150, -100), at(150, -100));
+    assert.ok(await red(0, -100), 'a finger draws while no stylus has');
+    await page.press('c');
+    // The stylus draws (pointerType "pen")…
+    await pen(at(-150, 60), at(150, 60));
+    assert.ok(await red(0, 60), 'the stylus draws');
+    // …and from then on a touch is the hand resting on the screen.
+    await finger(at(-150, 120), at(150, 120));
+    assert.ok(!(await red(0, 120)), 'touches are ignored after a stylus');
+
+    // pointercancel (the system took the pointer): the stroke ends, later moves of that pointer draw nothing.
+    await page.press('c');
+    await pen(at(-150, 0), at(-50, 0), { lift: false });
+    assert.ok(await red(-100, 0));
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { pointerId: window.__pointer, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: type === 'pointercancel' ? 0 : 1, bubbles: true, cancelable: true }));
+      ev('pointercancel', ${at(-50, 0).x}, ${at(-50, 0).y});
+      for (let i = 1; i <= 10; i++) ev('pointermove', ${at(-50, 0).x} + i * 20, ${at(-50, 0).y});
+      return true;
+    })()`);
+    await mouse('mouseReleased', at(-50, 0), { button: 'left', buttons: 0, clickCount: 1 });
+    assert.ok(!(await red(100, 0)), 'nothing after pointercancel');
+
+    // The cap (20,000 points per slide) is checked for every point of a coalesced batch: a batch of 19,999 points
+    // in one place and then a sweep to the right stops before the sweep.
+    await page.press('c');
+    await pen(at(-100, 80), at(-100, 80), { lift: false });
+    const fit = await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const P = (x, y) => new PointerEvent('pointermove', { pointerId: window.__pointer, pointerType: 'pen', clientX: x, clientY: y, buttons: 1 });
+      const batch = [];
+      for (let i = 0; i < 19990; i++) batch.push(P(${at(-100, 80).x}, ${at(-100, 80).y}));
+      for (let i = 1; i <= 2000; i++) batch.push(P(${at(-100, 80).x} + i / 10, ${at(-100, 80).y}));
+      const last = batch[batch.length - 1];
+      const ev = new PointerEvent('pointermove', { pointerId: window.__pointer, pointerType: 'pen', clientX: last.clientX, clientY: last.clientY, buttons: 1, bubbles: true, coalescedEvents: batch });
+      c.dispatchEvent(ev);
+      return ev.getCoalescedEvents().length;
+    })()`);
+    assert.equal(fit, 21990, 'the browser kept the batch');
+    await mouse('mouseReleased', at(100, 80), { button: 'left', buttons: 0, clickCount: 1 });
+    assert.ok(await red(-100, 80), 'the first points are drawn');
+    assert.ok(!(await red(60, 80)), 'past the cap, nothing');
+    // Full: a new stroke on this slide draws nothing until it is cleared.
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(!(await red(0, -60)), 'the slide is full');
+
+    // Each slide keeps its own ink; a slide that was cleared draws again.
+    await page.press('ArrowRight');
+    assert.ok(!(await red(-100, 80)), 'the next slide has none');
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(await red(0, -60), 'the next slide has room');
+    await page.press('ArrowLeft');
+    assert.ok(await red(-100, 80), 'back: the first slide\'s ink is still there');
+    await page.press('c');
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(await red(0, -60), 'cleared: it draws again');
+    await page.press('Escape');
+    assert.deepEqual((await scene(page)).elements, before.elements, 'nothing went into the drawing');
+    assert.deepEqual(page.errors.filter((e) => !e.includes('willReadFrequently')), []);
+  } finally {
+    await page.close();
+  }
+});
