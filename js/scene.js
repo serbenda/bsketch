@@ -105,16 +105,26 @@ const u16be = (b, i) => (b.charCodeAt(i) << 8) | b.charCodeAt(i + 1);
 const u16le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8);
 const u32be = (b, i) => ((b.charCodeAt(i) << 24) >>> 0) + (b.charCodeAt(i + 1) << 16) + (b.charCodeAt(i + 2) << 8) + b.charCodeAt(i + 3);
 const u24le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8) | (b.charCodeAt(i + 2) << 16);
+// A JPEG's size, read from its markers the way libjpeg (and so the browser) reads them before decoding
+// (`next_marker` and `read_markers` in jdmarker.c): bytes that are not a marker are skipped, FF 00 included (a
+// stuffed byte, not a marker), and so are FF fill bytes; RSTn and TEM have no length; the segments libjpeg skips
+// by their length (APPn, COM, DQT, DHT, DAC, DRI, DNL) are skipped by it; the first SOFn gives the size. Anything
+// else before it (SOS, EOI, a second SOI, JPG, JPGn, reserved markers, a length under 2) is an error to libjpeg,
+// and null here: a picture whose size can't be read is not decoded.
+const JPEG_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+const JPEG_SKIP = new Set([0xc4, 0xcc, 0xdb, 0xdc, 0xdd, 0xfe, ...Array.from({ length: 16 }, (_, k) => 0xe0 + k)]);
 function jpegSize(b) {
   let i = 2;
-  while (i + 9 < b.length) {
-    if (b.charCodeAt(i) !== 0xff) return null;
+  while (i + 1 < b.length) {
+    if (b.charCodeAt(i) !== 0xff) { i += 1; continue; } // not a marker
     const m = b.charCodeAt(i + 1);
     if (m === 0xff) { i += 1; continue; } // fill byte
-    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // markers without a length
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16be(b, i + 7), h: u16be(b, i + 5) };
-    if (m === 0xd9 || m === 0xda) return null; // the end, or the picture data, before any size
-    i += 2 + u16be(b, i + 2);
+    if (m === 0x00 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // stuffed byte, TEM, RSTn
+    if (JPEG_SOF.has(m)) return i + 8 < b.length ? { w: u16be(b, i + 7), h: u16be(b, i + 5) } : null;
+    if (!JPEG_SKIP.has(m) || i + 3 >= b.length) return null;
+    const len = u16be(b, i + 2);
+    if (len < 2) return null;
+    i += 2 + len;
   }
   return null;
 }

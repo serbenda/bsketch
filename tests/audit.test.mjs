@@ -272,6 +272,27 @@ test('pictures: the size is read from the header (PNG, JPEG, GIF, WebP), and too
   assert.equal(E.imageFits('data:image/png;base64,AAAA'), false, 'unknown size');
 });
 
+test('pictures: a JPEG\'s markers are read as libjpeg reads them, so a fake size can\'t hide the real one', () => {
+  const sof = (m, w, h) => [0xff, m, 0, 11, 8, (h >> 8) & 255, h & 255, (w >> 8) & 255, w & 255, 1, 1, 0x11, 0];
+  const tail = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9];
+  // FF 00 is a stuffed byte, not a segment with a length: a reader that took it for one would land on the fake 1x1
+  // SOF inside the comment; libjpeg skips it and the comment, and decodes the real 8000x8000.
+  const evil = url('jpeg', [0xff, 0xd8, 0xff, 0x00, 0x00, 0x09, 0xff, 0xfe, 0x00, 0x12, ...ascii('pad'), ...sof(0xc0, 1, 1),
+    0xff, 0xe0, 0, 16, ...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xdb, 0, 4, 0, 0, ...sof(0xc1, 8000, 8000), ...tail]);
+  assert.deepEqual(E.imageSize(evil), { w: 8000, h: 8000 });
+  assert.equal(E.imageFits(evil), false, 'and 64 megapixels are refused');
+  // Garbage and fill bytes between markers are skipped, as libjpeg does.
+  assert.deepEqual(E.imageSize(url('jpeg', [0xff, 0xd8, 0x12, 0x34, 0xff, 0xff, ...sof(0xc0, 640, 480), ...tail])), { w: 640, h: 480 });
+  // Markers libjpeg doesn't skip by a length fail closed: no size, never decoded.
+  for (const [name, m] of [['SOS', 0xda], ['EOI', 0xd9], ['a second SOI', 0xd8], ['JPG', 0xc8], ['JPGn', 0xf0], ['reserved', 0x02]]) {
+    const bytes = [0xff, 0xd8, 0xff, m, 0, 4, 0, 0, ...sof(0xc0, 640, 480), ...tail];
+    assert.equal(E.imageSize(url('jpeg', bytes)), null, name);
+    assert.equal(E.imageFits(url('jpeg', bytes)), false, name);
+  }
+  assert.equal(E.imageSize(url('jpeg', [0xff, 0xd8, 0xff, 0xfe, 0, 1, ...sof(0xc0, 640, 480), ...tail])), null, 'a length under 2');
+  assert.equal(E.imageSize(url('jpeg', [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0])), null, 'a SOF cut short');
+});
+
 test('pictures: the decoded ones are bounded by pixels, and an editor that goes forgets its own', async () => {
   // A stand-in for the browser's Image, counting what would be decoded.
   const decoded = [];

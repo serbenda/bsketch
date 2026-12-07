@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 review: a JPEG's size read the way libjpeg reads it
+- **Phase / issue:** P30, review round (item 5, security, Medium, reproduced)
+- **What:** `jpegSize` follows libjpeg's `next_marker`/`read_markers`: non-marker bytes, FF 00 (a stuffed byte) and
+  FF fill bytes are skipped; RSTn and TEM have no length; only APPn (E0–EF), COM, DQT, DHT, DAC, DRI and DNL are
+  skipped by their length; the first SOFn gives the size. Any other marker before it (SOS, EOI, a second SOI, JPG,
+  JPGn, reserved), a length under 2 or a cut SOF gives null, so the picture is not decoded.
+- **Why:** the old reader took FF 00 for a segment with a length and landed on a fake 1x1 SOF hidden in a comment,
+  so a crafted 8000x8000 picture passed the 50-megapixel check and was decoded.
+- **Rejected:** only refusing FF 00 and unknown markers (the coordinator's first option): following libjpeg also
+  reads valid files that have garbage between markers, which libjpeg and the browser decode.
+- **Files:** js/scene.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: a JPEG's size is read the way libjpeg reads its markers, so a fake size can't hide the real one
+- **Tested:** a test built at runtime like the reported file (FF 00 00 09, then a comment holding a fake 1x1 SOF, then
+  the real 8000x8000 SOF) gives 8000x8000 and is refused; it fails with the old reader. The reported file itself
+  (scratchpad) also reads 8000x8000. Fail-closed cases for SOS, EOI, SOI, JPG, JPGn, reserved, short length, cut SOF.
+- **Pending:** the rest of the review round.
+
 ## 2026-12-07 — P30 review: merges within the limits, saves under a lock, the same change is a save
 - **Phase / issue:** P30, review round (items 2, 3 and 4)
 - **What:** `mergeScenes` checks the union with `overLimits`: past a limit it returns mine alone, `conflict: true`
