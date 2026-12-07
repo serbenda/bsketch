@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 review: undo steps back in the editor, and pictures that leave go
+- **Phase / issue:** P30, review round (items 1 and 8)
+- **What:** `createHistory` (with `MAX_STEPS`, `MAX_CHARS`) moves from `js/history.js` into `js/editor.js`, and
+  `js/history.js` is removed (`sw.js` no longer lists it; cache `sketch-v28`). A step now holds the pictures its
+  elements use (the drawing's own strings, no copies), and the history's size counts them once each. The drawing
+  keeps only the pictures its elements use: a picture taken out by undo, or whose insert was refused for passing the
+  limits, is dropped from `scene.files` and lives on only in the steps that hold it; undo or redo brings it back.
+  `insertImage` resolves false when the insert was refused.
+- **Why:** Snowlog's `scripts/update-sketch.mjs` copies the engine's files by name, so a new module broke its copy;
+  and an undone or refused picture stayed in memory with nothing using it, outside the history's budget.
+- **Rejected:** folding it into `js/scene.js` (it is the editor's, and scene.js stays the file format and geometry);
+  keeping the pictures in `scene.files` and only counting them (they would still never go).
+- **Files:** js/editor.js, js/history.js (removed), sw.js, docs/ARCHITECTURE.md, tests/audit.test.mjs,
+  tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: the undo steps live in the editor again, and a picture no step or element uses is let go
+- **Tested:** `npm test` 91 (the history test now with pictures: counted once, freed with their last step); e2e in
+  Chrome: insert, undo, redo and a refused insert, read from an editor's `getScene().files`; undo, limits, pictures
+  and the 10,000-element tests pass.
+- **Pending:** the rest of the review round.
+
 ## 2026-12-07 — P30 closed
 - **Phase / issue:** P30
 - **What:** the phase's Result, STATE (P30 done, finding 4 as the owner's item), ROADMAP ✅, CHANGELOG (Fixed and

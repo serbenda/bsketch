@@ -1748,3 +1748,42 @@ test('the presentation pen with a stylus: touches ignored after it, the cap insi
     await page.close();
   }
 });
+
+test('a picture taken out by undo, or refused, is not kept in the drawing; redo brings it back', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+      document.body.append(box);
+      const ed = createEditor(box);
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30;
+      c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
+      const files = () => Object.keys(ed.getScene().files || {}).length;
+      const key = (k, shift = false) => ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: shift, bubbles: true, cancelable: true }));
+      const out = {};
+      await ed.insertImage(new File([blob], 'a.png', { type: 'image/png' }));
+      out.inserted = files();
+      key('z');
+      out.undone = files();
+      key('y');
+      out.redone = files();
+      // A drawing at the limit: the next picture is refused, and its data doesn't stay behind.
+      ed.setScene({ type: 'sketch', version: 1, background: '#ffffff', elements: Array.from({ length: 20000 }, (_, i) => ({ id: 'e' + i, type: 'rectangle', x: i, y: 0, w: 5, h: 5, seed: i, stroke: '#000', fill: 'transparent', fillStyle: 'hachure', width: 1, dashed: false, roughness: 1, opacity: 1, fontSize: 20 })) });
+      out.refused = await ed.insertImage(new File([blob], 'b.png', { type: 'image/png' }));
+      out.afterRefused = files();
+      out.count = ed.getScene().elements.length;
+      ed.destroy();
+      box.remove();
+      return out;
+    })()`);
+    assert.deepEqual(r, { inserted: 1, undone: 0, redone: 1, refused: false, afterRefused: 0, count: 20000 });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

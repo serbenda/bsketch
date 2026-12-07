@@ -10,7 +10,6 @@
 // save(text): Promise }. Without it the editor has no library. `onNotice(text)` shows a short message.
 
 import * as E from './scene.js';
-import { createHistory } from './history.js';
 import { paintScene, measureWithCanvas, fontReady, onImageReady, forgetPictures, toSvgElement, hasFlow } from './render.js';
 import { textToElements } from './textdiagram.js';
 
@@ -101,6 +100,83 @@ function el(tag, attrs = {}, ...children) {
   return n;
 }
 
+// The editor's undo and redo steps. They live here, not in a module of their own: Snowlog copies the engine's files
+// by name (scripts/update-sketch.mjs there), so a new file would break its copy. A step is { text, files }: the
+// drawing as text (its elements and background) and the pictures those elements use (the drawing's own strings, not
+// copies). The steps are bounded by count and by size, pictures included (each picture counted once, however many
+// steps hold it), so a big drawing edited many times can't fill the page's memory: past either limit the oldest
+// steps go first (undo's, then the farthest redo's). The newest undo step always stays, so the last change can
+// always be undone.
+export const MAX_STEPS = 200;
+export const MAX_CHARS = 64 * 1024 * 1024; // every step together, pictures included (about 128 MB in memory)
+
+export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {}) {
+  const undo = [];
+  const redo = [];
+  const held = new Map(); // a picture → how many steps hold it
+  let chars = 0;
+  const add = (list, step) => {
+    list.push(step);
+    chars += step.text.length;
+    for (const d of Object.values(step.files || {})) {
+      const n = held.get(d) || 0;
+      if (!n) chars += d.length;
+      held.set(d, n + 1);
+    }
+  };
+  const take = (list, at) => {
+    const [step] = list.splice(at, 1);
+    chars -= step.text.length;
+    for (const d of Object.values(step.files || {})) {
+      const n = held.get(d);
+      if (n > 1) held.set(d, n - 1);
+      else {
+        held.delete(d);
+        chars -= d.length;
+      }
+    }
+    return step;
+  };
+  function trim() {
+    while (undo.length > maxSteps) take(undo, 0);
+    while (chars > maxChars) {
+      if (undo.length > 1) take(undo, 0);
+      else if (redo.length) take(redo, 0);
+      else break;
+    }
+  }
+  return {
+    // A step to undo to; it doesn't touch the redo steps (a new change clears them with clearRedo).
+    push(step) {
+      add(undo, step);
+      trim();
+    },
+    pop: () => (undo.length ? take(undo, undo.length - 1) : null),
+    pushRedo(step) {
+      add(redo, step);
+      trim();
+    },
+    popRedo: () => (redo.length ? take(redo, redo.length - 1) : null),
+    clearRedo() {
+      while (redo.length) take(redo, 0);
+    },
+    clear() {
+      undo.length = 0;
+      redo.length = 0;
+      held.clear();
+      chars = 0;
+    },
+    get canUndo() { return undo.length > 0; },
+    get canRedo() { return redo.length > 0; },
+    get steps() { return undo.length + redo.length; },
+    get chars() { return chars; },
+  };
+}
+
+// The pictures some elements use, taken from `files` (no copies; no check of the data, which was checked on the
+// way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
+const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
+
 // t: translates the interface's English text (the site passes its own; by default English as written).
 export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
   measureWithCanvas(document);
@@ -110,7 +186,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   let tool = 'select';
   let view = { x: 0, y: 0, zoom: 1 };
   let style = { ...E.DEFAULT_STYLE };
-  const steps = createHistory(); // undo and redo steps, bounded by count and size (history.js)
+  const steps = createHistory(); // undo and redo steps, bounded by count and size (above)
   let action = null; // what the pointer is doing
   let editingText = null;
   let grid = false; // with the grid on, new shapes and moves land on it
@@ -486,8 +562,24 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // Whether the drawing already passed the format's limits when the step opened (a scene an embedder passed in):
   // then a change isn't undone for it, or nothing could be changed.
   let overBefore = false;
-  // A step keeps the elements and the canvas background.
-  const snapshot = () => JSON.stringify({ background: scene.background, elements: scene.elements });
+  // A step keeps the elements, the canvas background and the pictures the elements use.
+  const snapshot = () => ({ text: JSON.stringify({ background: scene.background, elements: scene.elements }), files: usedFiles(scene.elements, scene.files) });
+  // The drawing keeps only the pictures its elements use: one taken out (an undone or refused insert) lives on only
+  // in the steps that hold it, and comes back with them.
+  function keepUsedFiles(files = scene.files) {
+    const used = usedFiles(scene.elements, files);
+    if (Object.keys(used).length) scene.files = used;
+    else delete scene.files;
+  }
+  // Puts the drawing back as a step holds it.
+  function apply(step) {
+    const s = JSON.parse(step.text);
+    scene.elements = s.elements;
+    scene.background = s.background;
+    keepUsedFiles({ ...(scene.files || {}), ...step.files });
+    selected = new Set([...selected].filter((id) => byId(id)));
+    announce();
+  }
   function commit() {
     if (pending) return;
     steps.push(snapshot());
@@ -509,11 +601,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (pending && !overBefore && E.overLimits(scene)) {
       pending = false;
       before = null;
-      const s = JSON.parse(steps.pop());
-      scene.elements = s.elements;
-      scene.background = s.background;
-      selected = new Set([...selected].filter((id) => byId(id)));
-      announce();
+      apply(steps.pop());
       tooBig();
       redraw();
       syncPanel();
@@ -525,6 +613,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       else steps.clearRedo();
       before = null;
     }
+    keepUsedFiles();
     redraw();
     syncPanel();
     onChange(getScene());
@@ -536,13 +625,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (!b || b.background !== scene.background || b.elements.length !== now.length) return false;
     return now.every((e, i) => e === b.elements[i] || JSON.stringify(e) === JSON.stringify(b.elements[i]));
   }
-  function restore(json) {
-    if (json === null) return;
-    const s = JSON.parse(json);
-    scene.elements = s.elements;
-    scene.background = s.background;
-    selected = new Set([...selected].filter((id) => byId(id)));
-    announce();
+  function restore(step) {
+    if (!step) return;
+    apply(step);
     changed();
   }
   function doUndo() {
@@ -772,7 +857,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setTool('select');
     select([e.id]);
     changed();
-    return true;
+    return !!byId(e.id); // false if it was undone for passing the limits
   }
   imageInput.addEventListener('change', () => {
     const [file] = imageInput.files;
