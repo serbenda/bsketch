@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 opened; the 2.0.0 format fixture
+- **Phase / issue:** P30 (finding 11 of the Codex audit)
+- **What:** P30's phase file, its ROADMAP row and STATE. `tests/fixtures/format/sketch-2.0.0.sketch`, made by
+  `scripts/make-format-fixtures.mjs` from `v2.0.0` (now in its list); `tests/format.test.mjs` requires a file from
+  every release and from package.json's version, so the next release can't ship without its own.
+- **Why:** the format promise says every release adds its file, and 2.0.0 had none: a regression in a field only
+  2.0.0 writes would have passed.
+- **Rejected:** reading the list of releases from git tags in the test (the test would depend on the clone having
+  them).
+- **Files:** tests/fixtures/format/sketch-2.0.0.sketch, tests/format.test.mjs, scripts/make-format-fixtures.mjs,
+  docs/phases/P30-audit-fixes.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** test: the 2.0.0 format fixture, and the current version's is required
+- **Tested:** `npm test` 82 (the format test fails without the new file: checked by moving it away).
+- **Pending:** the rest of P30.
+
 ## 2026-12-05 — The pen's point cap, after review
 - **Phase / issue:** — a small improvement after 2.0, no phase; follows "A pen while presenting"
 - **What:** each slide's ink keeps a running count of its points instead of adding up every stroke on each move,

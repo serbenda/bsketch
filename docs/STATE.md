@@ -3,16 +3,19 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-07
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S8 done — **v2.0.0 released** (2026-12-02); after 2.0 only fixes and small improvements (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none
+- **Phase in progress:** [P30](phases/P30-audit-fixes.md), fixes from the Codex audit
 - **Environment:** https://bsketch.bendi.dev/ (GitHub Pages, published by the Pages workflow on `main`), the portable file, and the desktop builds attached to each release
 - **Working branch:** `development`
 
 ## Current work
+- [P30](phases/P30-audit-fixes.md): fixing every finding of the Codex audit of `development` (owner: "haz todos",
+  2026-12-07), one commit each, on `development`. Finding 4 (`.github/workflows/pages.yml`) is the owner's: see the
+  phase's *Owner items*.
 - A pen while presenting (a small improvement for 2.x, no phase): on `development`, in the PR to `main`. The owner
   tries it on a tablet with a stylus before the merge.
 

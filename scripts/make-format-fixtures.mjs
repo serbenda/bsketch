@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 // 1.0.0 was withdrawn (its tag removed) but people may have saved files with it: its version commit is used.
-const RELEASES = [['1.0.0', '897cd7a'], ['1.1.0', 'v1.1.0'], ['1.2.0', 'v1.2.0'], ['1.3.0', 'v1.3.0'], ['1.4.0', 'v1.4.0'], ['1.5.0', 'v1.5.0']];
+const RELEASES = [['1.0.0', '897cd7a'], ['1.1.0', 'v1.1.0'], ['1.2.0', 'v1.2.0'], ['1.3.0', 'v1.3.0'], ['1.4.0', 'v1.4.0'], ['1.5.0', 'v1.5.0'], ['2.0.0', 'v2.0.0']];
 const only = process.argv.slice(2);
 
 // A 1×1 PNG.

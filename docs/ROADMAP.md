@@ -98,3 +98,9 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
   in the code).
 - [x] Files saved by every release since 1.0 open in 2.0 (tested: `tests/format.test.mjs`).
 - [x] Help inside the app in every language.
+
+## After 2.0 — fixes and small improvements
+
+| Phase | What | Who | Status |
+|---|---|---|---|
+| P30 | [Fixes from the Codex audit of `development`: the format's limits kept while drawing, failed and concurrent saves that never lose work, bounded memory for undo and pictures, duplicate ids, tests for the pen](phases/P30-audit-fixes.md) | Agent | ⏳ |

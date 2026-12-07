@@ -13,8 +13,11 @@ const fixtures = readdirSync(dir).filter((f) => f.endsWith('.sketch')).sort();
 // them out a little better); everything else must come back exactly as saved.
 const LAID_OUT = (el) => (el.startId || el.endId ? ['x', 'y', 'w', 'h', 'points'] : el.containerId ? ['x', 'y', 'w', 'h'] : []);
 
-test('there is a saved file from every release since 1.0.0', () => {
-  for (const v of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0']) assert.ok(fixtures.includes(`sketch-${v}.sketch`), v);
+// Every release since 1.0.0 and the one being built now (package.json's version): a release can't ship without its
+// own file (docs/FORMAT.md, rule 5).
+const { version: current } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+test('there is a saved file from every release since 1.0.0, this one included', () => {
+  for (const v of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '2.0.0', current]) assert.ok(fixtures.includes(`sketch-${v}.sketch`), v);
 });
 
 for (const name of fixtures) {
