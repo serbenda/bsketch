@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Opening files: cut before mapping, and duplicate ids
+- **Phase / issue:** P30 (findings 5 and 7 of the Codex audit)
+- **What:** `fromExcalidraw` cuts an element's points to 5,000 before turning them into objects, and `parseLibrary`
+  cuts the items to 200 before looking at them (all three library forms). A file whose elements repeat an id: the
+  first keeps it, and what refers to it (arrows, texts) goes to that one; later ones get new ids (`uniqueIds`, in
+  `withFiles`, so `.sketch`, Excalidraw files, libraries and the browser's storage all go through it). The format's
+  limits are exported constants (`MAX_ELEMENTS`, `MAX_POINTS`, `MAX_TEXT`, `MAX_FILES`).
+- **Why:** a file with millions of points or items made millions of objects that were thrown away right after,
+  enough to freeze the tab; and with two elements sharing an id, deleting one deleted both.
+- **Rejected:** refusing a file with duplicate ids (the owner's instruction prefers repairing it; nothing is lost);
+  detaching references to a repeated id (they go to the first, which is what a reader would expect).
+- **Files:** js/scene.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: imports cut what they can't keep before mapping it, and repeated ids get new ones
+- **Tested:** `npm test` 84; the new tests count reads past the limits with proxies (they fail on the old code) and
+  check a valid file keeps its ids.
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — P30 opened; the 2.0.0 format fixture
 - **Phase / issue:** P30 (finding 11 of the Codex audit)
 - **What:** P30's phase file, its ROADMAP row and STATE. `tests/fixtures/format/sketch-2.0.0.sketch`, made by

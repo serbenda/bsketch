@@ -74,10 +74,15 @@ export const IMAGE_TYPES = ['png', 'jpeg', 'gif', 'webp'];
 export const MAX_IMAGE_CHARS = 10 * 1024 * 1024; // ~7.5 MB of picture
 export const MAX_FILES_CHARS = 60 * 1024 * 1024; // all the pictures of one drawing
 export const MAX_FILE_BYTES = 100 * 1024 * 1024; // a file bigger than this isn't read at all
-const MAX_FILES = 500;
+export const MAX_FILES = 500;
 const DATA_URL_RE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 // Names an object must never take from a file (they would reach its prototype).
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+// The format's limits (docs/FORMAT.md): a file is cut to them on opening, so the editor never makes a drawing that
+// passes them (see overLimits) and serializeScene refuses one.
+export const MAX_ELEMENTS = 20000;
+export const MAX_POINTS = 5000; // per line, arrow or pencil stroke
+export const MAX_TEXT = 10000; // characters per text
 export const isImageData = (v) => typeof v === 'string' && v.length <= MAX_IMAGE_CHARS && DATA_URL_RE.test(v);
 
 // The files a list of elements uses, taken from `files` (nothing else is kept).
@@ -1061,7 +1066,7 @@ export function cleanElement(raw) {
   }
   if (isLinear(el)) {
     // Points are relative to x, y; where they land stays within ±MAX_COORD like any coordinate.
-    const pts = Array.isArray(raw.points) ? raw.points.slice(0, 5000).map((p) => ({ x: coord(el.x + num(p?.x)) - el.x, y: coord(el.y + num(p?.y)) - el.y })) : [];
+    const pts = Array.isArray(raw.points) ? raw.points.slice(0, MAX_POINTS).map((p) => ({ x: coord(el.x + num(p?.x)) - el.x, y: coord(el.y + num(p?.y)) - el.y })) : [];
     if (!pts.length) return null;
     el.points = pts;
   } else if (el.type !== 'frame') {
@@ -1069,7 +1074,7 @@ export function cleanElement(raw) {
     if (angle) el.angle = angle;
   }
   if (el.type === 'text') {
-    el.text = str(raw.text).slice(0, 10000);
+    el.text = str(raw.text).slice(0, MAX_TEXT);
     if (raw.font !== 'hand' && typeof raw.font === 'string' && Object.hasOwn(FONTS, raw.font)) el.font = raw.font;
     if (ref(raw.containerId)) {
       el.containerId = ref(raw.containerId);
@@ -1109,13 +1114,34 @@ function sceneFrom(data) {
     type: FORMAT,
     version: VERSION,
     background: color(data.background, '#ffffff'),
-    elements: data.elements.slice(0, 20000).map(cleanElement).filter(Boolean),
+    elements: data.elements.slice(0, MAX_ELEMENTS).map(cleanElement).filter(Boolean),
   }, cleanFiles(data.files));
+}
+
+// Ids must be unique (docs/FORMAT.md). In a file that repeats one, the first element keeps it (and what refers to
+// it goes to that one); later ones get new ids, so selecting or deleting one never takes another with it. A valid
+// file comes back as it was.
+function uniqueIds(elements) {
+  const seen = new Set();
+  if (elements.every((e) => !seen.has(e.id) && seen.add(e.id))) return elements;
+  const taken = new Set(elements.map((e) => e.id));
+  const kept = new Set();
+  return elements.map((e) => {
+    if (!kept.has(e.id)) {
+      kept.add(e.id);
+      return e;
+    }
+    let id = newId();
+    while (taken.has(id)) id = newId();
+    taken.add(id);
+    kept.add(id);
+    return { ...e, id };
+  });
 }
 
 // Keeps the pictures the elements use; a picture element whose file is missing or refused is dropped.
 function withFiles(scene, files) {
-  const elements = syncBindings(scene.elements.filter((e) => e.type !== 'image' || Object.hasOwn(files, e.fileId)));
+  const elements = syncBindings(uniqueIds(scene.elements).filter((e) => e.type !== 'image' || Object.hasOwn(files, e.fileId)));
   const used = filesFor(elements, files);
   const out = { ...scene, elements };
   if (Object.keys(used).length) out.files = used;
@@ -1144,7 +1170,7 @@ function excalidrawHeads(e) {
 export function fromExcalidraw(data) {
   const map = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', freedraw: 'draw', text: 'text', image: 'image', frame: 'frame', magicframe: 'frame' };
   const elements = [];
-  for (const e of Array.isArray(data.elements) ? data.elements.slice(0, 20000) : []) {
+  for (const e of Array.isArray(data.elements) ? data.elements.slice(0, MAX_ELEMENTS) : []) {
     if (!e || e.isDeleted || typeof e.type !== 'string' || !Object.hasOwn(map, e.type)) continue;
     const el = cleanElement({
       id: e.id,
@@ -1174,7 +1200,8 @@ export function fromExcalidraw(data) {
       startId: e.startBinding?.elementId,
       endId: e.endBinding?.elementId,
       group: Array.isArray(e.groupIds) ? e.groupIds[e.groupIds.length - 1] : undefined,
-      points: Array.isArray(e.points) ? e.points.map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
+      // Cut before mapping: a file with millions of points makes no more objects than are kept.
+      points: Array.isArray(e.points) ? e.points.slice(0, MAX_POINTS).map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
       fileId: e.fileId,
       name: e.name,
     });
@@ -1392,9 +1419,10 @@ export function parseLibrary(text) {
   }
   let raw;
   if (data?.type === LIBRARY_FORMAT && Array.isArray(data.items)) {
-    raw = data.items.map((it) => ({ name: it?.name, scene: { type: FORMAT, elements: Array.isArray(it?.elements) ? it.elements : [], files: it?.files } }));
+    raw = data.items.slice(0, MAX_LIBRARY_ITEMS).map((it) => ({ name: it?.name, scene: { type: FORMAT, elements: Array.isArray(it?.elements) ? it.elements : [], files: it?.files } }));
   } else if (data?.type === 'excalidrawlib' && (Array.isArray(data.libraryItems) || Array.isArray(data.library))) {
-    const list = Array.isArray(data.libraryItems) ? data.libraryItems.map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.map((els) => ({ elements: els }));
+    // Cut before mapping (as below): only the items that can be kept are looked at.
+    const list = Array.isArray(data.libraryItems) ? data.libraryItems.slice(0, MAX_LIBRARY_ITEMS).map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.slice(0, MAX_LIBRARY_ITEMS).map((els) => ({ elements: els }));
     // The pictures are shared by every item: checked once, and each item keeps only the ones it uses.
     const files = cleanFiles(data.files);
     raw = list.map((it) => ({ name: it.name, scene: { type: 'excalidraw', elements: Array.isArray(it.elements) ? it.elements : [], files } }));
