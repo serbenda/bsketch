@@ -1157,14 +1157,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     else return;
     ev.preventDefault();
   }
-  document.addEventListener('fullscreenchange', () => {
+  // On the document, so it is taken away in destroy() (an embedder mounts and destroys editors).
+  function onFullscreen() {
     // Leaving full screen (Escape in the browser) ends the presentation too.
     if (presenting && document.fullscreenElement !== root && presenting.wasFull) stopPresenting();
     else if (presenting && document.fullscreenElement === root) {
       presenting.wasFull = true;
       showSlide();
     }
-  });
+  }
+  document.addEventListener('fullscreenchange', onFullscreen);
   // The laser: a red trail that fades in LASER_MS; repainted while it lasts.
   const LASER_MS = 900;
   function laserAt(ev) {
@@ -2183,6 +2185,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       ro.disconnect();
       offImages();
       forgetPictures(scene.files);
+      document.removeEventListener('fullscreenchange', onFullscreen);
       clearTimeout(flowTimer);
       clearTimeout(laserTimer);
       clearInterval(timerTick);

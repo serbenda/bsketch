@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — destroy() removes the editor's document listener
+- **Phase / issue:** P30 (finding 10 of the Codex audit)
+- **What:** the editor's `fullscreenchange` handler is a named function, removed from `document` in `destroy()`.
+- **Why:** every editor mounted and destroyed (Snowlog does it as notes open and close) left a listener holding the
+  whole old editor, and all of them ran on every later full-screen change.
+- **Rejected:** an AbortController for every listener (the others are on the editor's own nodes, which go with it).
+- **Files:** js/editor.js, tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: an editor that is destroyed takes its full-screen listener with it
+- **Tested:** e2e in Chrome: three editors created and destroyed leave the document's `fullscreenchange` listeners as
+  they were, counted with DevTools' `DOMDebugger.getEventListeners` (fails on the old code); `npm test` 91.
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — The service worker waits for its cache writes
 - **Phase / issue:** P30 (finding 9 of the Codex audit)
 - **What:** the copy the service worker keeps of each fetched file is written inside `ev.waitUntil(…)`, so the

@@ -1619,3 +1619,32 @@ test('pictures: sizes read from the headers the browser writes, and a picture to
     await page.close();
   }
 });
+
+test('an editor that is destroyed leaves no listener on the document', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const fullscreenListeners = async () => {
+      const { result } = await page.send('Runtime.evaluate', { expression: 'document' });
+      const { listeners } = await page.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+      return listeners.filter((l) => l.type === 'fullscreenchange').length;
+    };
+    const before = await fullscreenListeners();
+    assert.ok(before >= 1, 'the site\'s editor listens');
+    // An embedder (Snowlog) mounts and destroys editors as notes open and close.
+    await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      for (let i = 0; i < 3; i++) {
+        const box = document.createElement('div');
+        document.body.append(box);
+        createEditor(box).destroy();
+        box.remove();
+      }
+      return true;
+    })()`);
+    assert.equal(await fullscreenListeners(), before);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
