@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — The service worker waits for its cache writes
+- **Phase / issue:** P30 (finding 9 of the Codex audit)
+- **What:** the copy the service worker keeps of each fetched file is written inside `ev.waitUntil(…)`, so the
+  worker lives until it is stored; a failed write is ignored as before.
+- **Why:** the worker could be stopped as soon as the page had its answer, before the copy was written, and an offline
+  start then got an older file.
+- **Rejected:** awaiting the write before answering (it would delay every request for nothing).
+- **Files:** sw.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: the service worker stays alive until its copy of a file is written
+- **Tested:** `npm test` 91: sw.js run in a `vm` with a stand-in cache whose write is held back; the extended lifetime
+  ends only after it (fails on the old code). e2e "opens offline once it has loaded" passes.
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — Pictures: size checked before decoding, a bounded cache
 - **Phase / issue:** P30 (finding 8 of the Codex audit)
 - **What:** `imageSize(data)` reads a picture's width and height from its header without decoding it (PNG's IHDR,

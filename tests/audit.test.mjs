@@ -248,3 +248,36 @@ test('pictures: the decoded ones are bounded by pixels, and an editor that goes 
     delete globalThis.Image;
   }
 });
+
+test('service worker: the copy it keeps of a fetched file is written before the worker may stop', async () => {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const handlers = {};
+  let release;
+  const put = new Promise((r) => { release = r; });
+  const puts = [];
+  const cache = { put: (key, res) => { puts.push(key); return put; }, match: async () => null, addAll: async () => {} };
+  const self = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    location: { origin: 'https://example.test' },
+    registration: { scope: 'https://example.test/' },
+  };
+  const ctx = vm.createContext({ self, caches: { open: async () => cache }, fetch: async () => ({ ok: true, type: 'basic', clone() { return this; } }), URL, setTimeout, clearTimeout, Promise });
+  vm.runInContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), ctx);
+  const waits = [];
+  let answer;
+  handlers.fetch({
+    request: { method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' },
+    respondWith: (p) => { answer = p; },
+    waitUntil: (p) => { waits.push(p); },
+  });
+  await answer;
+  assert.equal(puts.length, 1, 'kept in the cache');
+  assert.equal(waits.length, 1, 'the write extends the worker\'s life');
+  let done = false;
+  waits[0].then(() => { done = true; });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(done, false, 'not before the write ends');
+  release();
+  await waits[0];
+});
