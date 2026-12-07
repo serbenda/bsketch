@@ -8,6 +8,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   mouse (P), and the ink stays until you clear it (C) or the presentation ends. Each slide keeps its own; nothing goes
   into the drawing. With a stylus, the hand resting on the screen doesn't draw. L goes back to the laser.
 
+### Fixed
+- **Nothing is cut when a drawing opens again**: a change that would pass what a drawing can hold (20,000 elements,
+  5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures) is not done, and a notice
+  says so; before, it was saved and silently cut the next time the drawing opened. Importing a library no longer
+  drops the oldest items to make room ([P30](docs/phases/P30-audit-fixes.md)).
+- **A save that fails keeps your change**: if the browser's storage refuses it, bsketch says so, stays on the
+  drawing (use "Save" to download it) and tries again; it no longer switches to another drawing and loses it.
+- **Two tabs on the same drawing never overwrite each other**: if another tab changed it, your version is kept as
+  "… (conflict copy)" in the list of drawings.
+- A file whose elements repeat an id opens with the repeats given new ids, so deleting one no longer deletes another.
+- The service worker finishes keeping each file before it stops, so an offline start gets the latest one.
+
+### Security
+- Less memory for a hostile or huge file: Excalidraw points and library items are cut before they are read; the undo
+  history is bounded by size; a picture's size is read from its header and one over 50 megapixels is never decoded;
+  decoded pictures are kept within a pixel budget, and an editor that closes forgets them.
+
 ## [2.0.0] - 2026-12-02
 ### Added
 - **Chinese (simplified) and Japanese**: the whole interface, the help and the templates. Their text wraps inside

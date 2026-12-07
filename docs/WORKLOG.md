@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 closed
+- **Phase / issue:** P30
+- **What:** the phase's Result, STATE (P30 done, finding 4 as the owner's item), ROADMAP ✅, CHANGELOG (Fixed and
+  Security under Unreleased), THREAT_MODEL (huge files; a new row for lost work), RISKS (R-005) and ARCHITECTURE
+  (`js/history.js`; how saving and the limits work).
+- **Why:** the phase's fixes are all in, and closing a phase updates these records.
+- **Rejected:** nothing.
+- **Files:** docs/phases/P30-audit-fixes.md, docs/STATE.md, docs/ROADMAP.md, docs/THREAT_MODEL.md, docs/RISKS.md,
+  docs/ARCHITECTURE.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** docs: P30 closed
+- **Tested:** `npm test` 91; e2e 44 in Chrome; Semgrep p/default clean; `scripts/check-records.sh` and
+  `scripts/test-check-records.sh` pass.
+- **Pending:** the owner reviews and pushes, and applies finding 4 in `.github/workflows/pages.yml`. Snowlog's next
+  engine update: `serializeScene` now throws `over_limits` for a scene past the format's limits (Snowlog should
+  catch it like a failed save), and `createEditor`'s `destroy()` forgets the scene's pictures.
+
 ## 2026-12-07 — Tests for the presentation pen's tablet paths
 - **Phase / issue:** P30 (finding 12 of the Codex audit)
 - **What:** an e2e walkthrough of the pen with a stylus (`pointerType: "pen"` through DevTools): a finger draws

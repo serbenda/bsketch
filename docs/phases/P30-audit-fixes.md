@@ -1,9 +1,9 @@
 # P30 — Fixes from the Codex audit of `development`
 
 - **Stage:** after 2.0 (fixes)
-- **Status:** ⏳ in progress
+- **Status:** ✅ done (on `development`, not yet in a PR)
 - **Issue:** —
-- **Dates:** 2026-12-07 → 
+- **Dates:** 2026-12-07 → 2026-12-07
 - **Owner approvals:** 2026-12-07 "haz todos" (fix every finding of the Codex audit)
 
 ## Goal
@@ -36,9 +36,11 @@ up the page's memory.
   pictures whose header can't be read or that are too big to decode) is repaired or not shown.
 
 ## Acceptance criteria
-- [ ] Each fix has a test that fails without it.
-- [ ] `npm test`, `npm run test:e2e` (Chrome), Semgrep and the *Verify* commands pass.
-- [ ] Every new string in every language.
+- [x] Each fix has a test that fails without it (checked by running each against the code before it; the pen's test,
+  which guards code already there, against three broken copies of the editor).
+- [x] `npm test`, `npm run test:e2e` (Chrome), Semgrep and the *Verify* commands pass (shellcheck isn't installed on
+  this machine: no shell script changed).
+- [x] Every new string in every language.
 
 ## Plan
 One commit per finding or small group, each with its worklog entry; then the phase is closed (Result, STATE,
@@ -56,14 +58,28 @@ entry point, dependency or network access.
 
 ## Risks and open questions
 - A drawing opened in two tabs and edited in both now gets a conflict copy: one more drawing in the list, but no lost
-  work.
+  work. A tab that is behind isn't refreshed when it gets focus (it would change the view under the user): possible
+  next step.
+- Coordinates past ±1,000,000 are clamped on opening, and the editor doesn't stop a move past them: not among the
+  findings, left as it is (a drawing that far out is not a real case).
 
 ---
 
 ## Result
 <!-- Filled in with /close-phase. -->
-- **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #
+- **What was done:** findings 1–3 and 5–12 fixed (see WORKLOG, 2026-12-07): the format's limits kept by the editor
+  (`overLimits`, undone with a notice) and refused by `serializeScene`; failed saves keep the change and the drawing
+  open; `swap` and conflict copies for two tabs; imports cut before mapping; repeated ids renamed; undo history in
+  `js/history.js`, bounded by size; picture sizes read from headers, too-big ones never decoded, a pixel-bounded
+  cache and `forgetPictures`; `sw.js` uses `waitUntil`; `destroy()` removes its document listener; the 2.0.0 fixture
+  and a test requiring the current version's; tests for the pen's stylus paths. None of the findings was a false
+  positive.
+- **How it was tested:** `npm test` 91 (new: `tests/audit.test.mjs`, 10 tests, and the format test); e2e 44 in
+  Chrome (6 new); Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
+  `test-githooks.sh`.
+- **What was left out and why:** finding 4 (`.github/`, the owner's: see *Owner items*); refreshing an idle tab on
+  focus and clamping moves past ±1,000,000 (see *Risks*).
+- **Lessons learned:** synthetic pointer events (with `coalescedEvents`) and DevTools' pen and touch input reach the
+  editor's tablet paths without a test hook; a background tab in the same browser context gets no frames, so a
+  two-tab test brings each tab to the front before using it.
+- **PR:** # (the agent doesn't push; the owner reviews and pushes)

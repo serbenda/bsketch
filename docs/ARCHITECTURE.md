@@ -23,7 +23,7 @@ flowchart LR
 | Stroke | Seeded wobbly paths (lines, ellipses, hachure, arrowheads) for canvas and SVG | Plain JS module | `js/stroke.js` |
 | Scene | Elements and pure functions: measure, hit-test, move, resize, rotate, bindings, merge, open/save, `.excalidraw` import and export, libraries | Plain JS module | `js/scene.js` |
 | Renderer | Scene → canvas, SVG text, SVG DOM nodes and PNG; text measuring and the handwriting font | Plain JS module | `js/render.js` |
-| Editor | Toolbar, canvas, style panel, pointer and keyboard; mountable in any container | Plain JS module, DOM only | `js/editor.js`, `css/sketch.css` |
+| Editor | Toolbar, canvas, style panel, pointer and keyboard; mountable in any container; undo steps bounded by count and size | Plain JS module, DOM only | `js/editor.js`, `js/history.js`, `css/sketch.css` |
 | Site | Full-screen editor, side menu (drawings, open/save/export, appearance, canvas background, language), browser storage, service worker | HTML, CSS, JS | `index.html`, `js/app.js`, `js/drawings.js`, `js/store.js`, `js/prefs.js`, `js/i18n.js`, `css/styles.css`, `sw.js` |
 | Text to diagram, templates | An indented list, a Mermaid flowchart or `A -> B` lines → shapes and arrows, offline; starter templates | Plain JS modules | `js/textdiagram.js`, `js/templates.js` |
 | PDF export | Frames → PDF pages, made in the browser with no library | Plain JS module | `js/pdf.js` |
@@ -40,7 +40,9 @@ flowchart LR
 - **Through:** the editor keeps the scene in memory and passes immutable element objects to the renderer, which
   caches each element's strokes by object identity.
 - **Out:** downloads (`.sketch`, `.excalidraw`, PNG, SVG, PDF), the clipboard (Copy as PNG) and the browser's storage. Nothing goes
-  over the network.
+  over the network. Nothing is written past the format's limits (`overLimits`; the editor undoes such a change). A save
+  to the browser writes only over the text the tab read (`swap`); otherwise the tab's version becomes a conflict copy,
+  and a save that fails keeps the change waiting.
 - **Snowlog** mounts the editor and stores the scene's JSON encrypted; it uses `mergeScenes` to join changes
   from two devices.
 

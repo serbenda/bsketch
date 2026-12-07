@@ -8,18 +8,20 @@ Last updated: 2026-12-07
 ## Where we are
 - **Mode:** full
 - **Current stage:** S8 done — **v2.0.0 released** (2026-12-02); after 2.0 only fixes and small improvements (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** [P30](phases/P30-audit-fixes.md), fixes from the Codex audit
+- **Phase in progress:** none
 - **Environment:** https://bsketch.bendi.dev/ (GitHub Pages, published by the Pages workflow on `main`), the portable file, and the desktop builds attached to each release
 - **Working branch:** `development`
 
 ## Current work
-- [P30](phases/P30-audit-fixes.md): fixing every finding of the Codex audit of `development` (owner: "haz todos",
-  2026-12-07), one commit each, on `development`. Finding 4 (`.github/workflows/pages.yml`) is the owner's: see the
-  phase's *Owner items*.
+- [P30](phases/P30-audit-fixes.md) done on `development` (not pushed): the owner reviews and pushes, then the PR to
+  `main` with the pen.
 - A pen while presenting (a small improvement for 2.x, no phase): on `development`, in the PR to `main`. The owner
   tries it on a tablet with a stylus before the merge.
 
 ## Recently done
+- [P30](phases/P30-audit-fixes.md): every finding of the Codex audit of 2026-12-07 but the owner's: the format's
+  limits kept while drawing, saves that never lose work (failures, two tabs), bounded undo and picture memory,
+  repeated ids, the 2.0.0 fixture, the pen's tablet tests.
 - **v2.0.0 released** (2026-12-02), tag on the built commit `4c80720`, with the three apps unsigned and their signed
   provenance (S8; version in PR #48). Own address https://bsketch.bendi.dev/, HTTPS enforced (R-006 mitigated).
 - [P24](phases/P24-signed-apps.md): dropped by the owner ("no puedo firmar"); R-001 accepted.
@@ -81,7 +83,8 @@ Last updated: 2026-12-07
 3. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
-- None.
+- **Owner:** P30's finding 4, the Pages workflow's `workflow_dispatch` without a `main` guard (`.github/`, owner-only):
+  the change is in [P30](phases/P30-audit-fixes.md) → *Owner items*.
 
 ## Open risks
 - R-001 unsigned executables (accepted), R-002 untested browsers and devices, R-003 AppImage's bundled WebKit,
