@@ -16,6 +16,32 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — P30 review: pictures already in a file show again, and decoding has a hard ceiling
+- **Phase / issue:** P30, review round (items 6 and 7)
+- **What:** in `js/render.js`, a decode starts only through `admit`: the least recently painted pictures go first
+  (not those painted in the last 5 s), then a picture starts only if the decoded and decoding total stays within
+  `PICTURE_CEILING` (2 × `PICTURE_CACHE_PIXELS`); one that doesn't is a grey box and is tried again every 500 ms
+  (`onImageReady`). A picture over 50 megapixels (only from a file: inserts and pastes are still refused) is decoded
+  again, one at a time (`bigDecode`) and only while the total is within the ceiling. One whose header gives no size
+  stays a grey box. A failed decode frees its pixels. `paintScene` is now driven by a generator (`paintSteps`) that
+  yields each visible picture: the editor gets it from the cache, and `toImageBlob` (`paintSceneOnce`) decodes one
+  at a time outside the cache and lets each go once painted. `imagesReady` is gone (only the export used it).
+  `pictureCache` is marked test-only. THREAT_MODEL's row says what holds, in numbers.
+- **Why:** pictures over 50 megapixels in valid v1 files had become grey boxes (the format is frozen), and the
+  budget only trimmed pictures not painted lately, so a burst, or an export that decoded every picture at once,
+  could go far past it.
+- **Rejected:** decoding pictures with no size from the header (nothing would bound them; few real files lack a
+  readable header, documented as the one case still grey); showing pictures over 50 megapixels in on-page SVG
+  (library thumbnails, Snowlog's previews), where the browser decodes them outside any budget: left out, documented.
+- **Files:** js/render.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/THREAT_MODEL.md, CHANGELOG.md,
+  docs/WORKLOG.md
+- **Commits:** fix: pictures over 50 megapixels in a file show again, one decode at a time, and no decode starts past a hard ceiling
+- **Tested:** a unit test with a stand-in Image: a burst of ten 36-megapixel pictures starts seven (the ceiling), the
+  rest wait and start once the first go; two 64-megapixel pictures decode one after the other and both paint; one
+  with no size never decodes; an export never has two decodes at once and keeps nothing. It fails on the old code.
+  e2e in Chrome: a 51.8-megapixel PNG in a drawing paints on a canvas and in a PNG export (fails on the old code).
+- **Pending:** item 9 (docs).
+
 ## 2026-12-07 — P30 review: a JPEG's size read the way libjpeg reads it
 - **Phase / issue:** P30, review round (item 5, security, Medium, reproduced)
 - **What:** `jpegSize` follows libjpeg's `next_marker`/`read_markers`: non-marker bytes, FF 00 (a stuffed byte) and

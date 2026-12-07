@@ -1639,6 +1639,50 @@ test('pictures: sizes read from the headers the browser writes, and a picture to
   }
 });
 
+test('a picture over 50 megapixels already in a drawing still shows, on screen and in an export', { skip, timeout: 120000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const E = await import('./js/scene.js');
+      const R = await import('./js/render.js');
+      const c = document.createElement('canvas');
+      c.width = 7200; c.height = 7200;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ff0000';
+      g.fillRect(0, 0, c.width, c.height);
+      const data = c.toDataURL('image/png');
+      c.width = 1; c.height = 1;
+      const scene = { ...E.emptyScene(), elements: [{ ...E.createElement('image', 0, 0), w: 100, h: 100, fileId: 'big' }], files: { big: data } };
+      const out = { fits: E.imageFits(data) };
+      const view = document.createElement('canvas');
+      view.width = 100; view.height = 100;
+      const ctx = view.getContext('2d', { willReadFrequently: true });
+      const red = (cx) => { const p = cx.getImageData(50, 50, 1, 1).data; return p[0] > 200 && p[1] < 50 && p[2] < 50; };
+      const until = Date.now() + 60000;
+      do {
+        ctx.clearRect(0, 0, 100, 100);
+        R.paintScene(ctx, scene, { width: 100, height: 100, background: false });
+        if (red(ctx)) break;
+        await new Promise((done) => setTimeout(done, 100));
+      } while (Date.now() < until);
+      out.shown = red(ctx);
+      R.forgetPictures(scene.files);
+      const blob = await R.toImageBlob(document, scene, { padding: 0, scale: 1 });
+      const bmp = await createImageBitmap(blob);
+      const ex = document.createElement('canvas');
+      ex.width = bmp.width; ex.height = bmp.height;
+      ex.getContext('2d').drawImage(bmp, 0, 0);
+      out.exported = red(ex.getContext('2d'));
+      return out;
+    })()`);
+    assert.deepEqual(r, { fits: false, shown: true, exported: true });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('an editor that is destroyed leaves no listener on the document', { skip }, async () => {
   const page = await browser.newPage();
   try {

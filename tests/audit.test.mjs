@@ -6,7 +6,7 @@ import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
 import { createHistory, MAX_STEPS, MAX_CHARS } from '../js/editor.js';
-import { imagesReady, forgetPictures, pictureCache, PICTURE_CACHE_PIXELS } from '../js/render.js';
+import { paintScene, toImageBlob, onImageReady, forgetPictures, pictureCache, PICTURE_CACHE_PIXELS, PICTURE_CEILING } from '../js/render.js';
 
 // An object that counts how often it is read (a file with far more than can be kept must not be read past the limit).
 function counted(counter, value) {
@@ -293,41 +293,91 @@ test('pictures: a JPEG\'s markers are read as libjpeg reads them, so a fake size
   assert.equal(E.imageSize(url('jpeg', [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0])), null, 'a SOF cut short');
 });
 
-test('pictures: the decoded ones are bounded by pixels, and an editor that goes forgets its own', async () => {
-  // A stand-in for the browser's Image, counting what would be decoded.
-  const decoded = [];
-  globalThis.Image = class { decode() { decoded.push(this.src); return Promise.resolve(); } };
+// A canvas context that paints nothing and counts the pictures drawn; a document that makes such canvases.
+function fakeCtx(drawn = []) {
+  const noop = () => {};
+  const t = { measureText: () => ({ width: 10 }), drawImage: (img) => drawn.push(img.src) };
+  return new Proxy(t, { get: (o, k) => (k in o ? o[k] : noop) });
+}
+const fakeDoc = (drawn) => ({ createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx(drawn), toBlob: (cb) => cb('blob') }) });
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test('pictures: decodes start only within a hard ceiling, one over 50 MP at a time, and an export decodes one at a time', async () => {
+  // A stand-in for the browser's Image whose decodes finish when the test says (or on their own, `auto`).
+  const started = [];
+  const pending = [];
+  let auto = false;
+  let inFlight = 0;
+  let most = 0;
+  globalThis.Image = class {
+    decode() {
+      started.push(this.src);
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      return new Promise((res) => {
+        const end = () => { inFlight -= 1; res(); };
+        if (auto) setTimeout(end, 1);
+        else pending.push(end);
+      });
+    }
+  };
+  const finish = async () => { while (pending.length) pending.shift()(); await flush(); };
   let clock = 0;
   const realNow = performance.now;
   Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const paint = (sc, drawn = []) => paintScene(fakeCtx(drawn), sc, { width: 1e6, height: 1e6 });
   try {
-    const scene = (list) => ({ elements: list.map((_, i) => ({ type: 'image', fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
-    // Too big: never decoded.
-    await imagesReady(scene([pngOf(20000, 20000)]));
-    assert.deepEqual(decoded, [], 'not decoded');
-    // Forty 36-megapixel pictures, each painted long after the last: the cache stays within its budget.
-    const many = Array.from({ length: 40 }, (_, i) => pngOf(6000, 6000 + i));
-    for (const d of many) {
-      clock += 10000;
-      await imagesReady(scene([d]));
-    }
-    assert.equal(decoded.length, 40);
-    assert.ok(pictureCache().pixels <= PICTURE_CACHE_PIXELS, `${pictureCache().pixels}`);
-    // Pictures painted together just now stay, even past the budget (they'd be decoded again at once otherwise).
-    const shown = scene(many.slice(0, 6));
-    await imagesReady(shown);
-    const before = decoded.length;
-    await imagesReady(shown);
-    assert.equal(decoded.length, before, 'not decoded again');
-    // Forgetting a scene's pictures.
-    const kept = pictureCache().count;
-    forgetPictures(shown.files);
-    assert.equal(pictureCache().count, kept - 6);
-    await imagesReady(shown);
-    assert.equal(decoded.length, before + 6, 'forgotten: decoded again when painted again');
-    forgetPictures(shown.files);
+    // Ten 36-megapixel pictures painted at once: only those within the ceiling start (7 × 36 M ≤ 2 × 134 M).
+    const many = Array.from({ length: 10 }, (_, i) => pngOf(6000, 6000 + i));
+    paint(scene(many));
+    assert.equal(started.length, 7, 'a burst stops at the ceiling');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING);
+    await finish();
+    paint(scene(many));
+    assert.equal(started.length, 7, 'all painted just now: the rest wait (grey) while those stay');
+    // Tried again on its own, half a second later.
+    let told = 0;
+    const off = onImageReady(() => { told += 1; });
+    await new Promise((r) => setTimeout(r, 600));
+    off();
+    assert.ok(told >= 1, 'the painter is told to try again');
+    // Once the first ones haven't been painted for a while, they go and the rest start.
+    clock += 10000;
+    paint(scene(many.slice(7)));
+    assert.equal(started.length, 10);
+    assert.ok(pictureCache().pixels <= PICTURE_CACHE_PIXELS, 'back within the budget');
+    await finish();
     forgetPictures(scene(many).files);
-    assert.deepEqual(pictureCache(), { count: 0, pixels: 0 });
+
+    // Pictures over 50 megapixels already in a file still show, decoded one at a time; no size, never decoded.
+    const big = [pngOf(8000, 8000), pngOf(8000, 8001)];
+    const junk = 'data:image/png;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const sc = scene([...big, junk]);
+    paint(sc);
+    assert.deepEqual(started.slice(10), [big[0]], 'one over 50 MP at a time');
+    assert.equal(pictureCache().big, true);
+    paint(sc);
+    assert.equal(started.length, 11, 'not the second while the first decodes');
+    await finish();
+    paint(sc);
+    assert.deepEqual(started.slice(10), big, 'then the second');
+    await finish();
+    const drawn = [];
+    paint(sc, drawn);
+    assert.deepEqual(drawn, big, 'both painted; the one without a size is a grey box');
+    forgetPictures(sc.files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false });
+
+    // An export: one decode at a time, outside the cache, each let go once painted.
+    auto = true;
+    most = 0;
+    const out = [];
+    const all = scene([...many.slice(0, 5), big[0]]);
+    assert.equal(await toImageBlob(fakeDoc(out), all), 'blob');
+    assert.equal(most, 1, 'never two decodes at once');
+    assert.equal(out.length, 6, 'every picture painted');
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'nothing kept');
   } finally {
     Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
     delete globalThis.Image;

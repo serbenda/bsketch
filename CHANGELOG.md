@@ -19,6 +19,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   "… (conflict copy)" in the list of drawings.
 - A file whose elements repeat an id opens with the repeats given new ids, so deleting one no longer deletes another.
 - The service worker finishes keeping each file before it stops, so an offline start gets the latest one.
+- A picture over 50 megapixels already in a drawing shows again (on screen one such picture is decoded at a time);
+  only new ones are refused.
 - Two tabs that save the same change no longer make a conflict copy, and in browsers without IndexedDB two tabs'
   saves of one drawing take turns (a Web Lock), so neither can pass the other's check.
 - For embedders (Snowlog): `serializeScene` throws `over_limits` for a scene past the format's limits, so catch it
@@ -27,8 +29,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ### Security
 - Less memory for a hostile or huge file: Excalidraw points and library items are cut before they are read; the undo
-  history is bounded by size; a picture's size is read from its header and one over 50 megapixels is never decoded;
-  decoded pictures are kept within a pixel budget, and an editor that closes forgets them.
+  history is bounded by size; a picture's size is read from its header (a JPEG's as the browser reads it) and a new
+  one over 50 megapixels is refused before decoding; decodes start only within a hard pixel ceiling, exports decode
+  one picture at a time, and an editor that closes forgets its pictures.
 
 ## [2.0.0] - 2026-12-02
 ### Added
