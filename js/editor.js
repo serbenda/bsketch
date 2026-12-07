@@ -10,6 +10,7 @@
 // save(text): Promise }. Without it the editor has no library. `onNotice(text)` shows a short message.
 
 import * as E from './scene.js';
+import { createHistory } from './history.js';
 import { paintScene, measureWithCanvas, fontReady, onImageReady, toSvgElement, hasFlow } from './render.js';
 import { textToElements } from './textdiagram.js';
 
@@ -109,8 +110,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   let tool = 'select';
   let view = { x: 0, y: 0, zoom: 1 };
   let style = { ...E.DEFAULT_STYLE };
-  const undo = [];
-  const redo = [];
+  const steps = createHistory(); // undo and redo steps, bounded by count and size (history.js)
   let action = null; // what the pointer is doing
   let editingText = null;
   let grid = false; // with the grid on, new shapes and moves land on it
@@ -481,6 +481,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // ended up changing nothing leaves no undo step and keeps the redo stack. Several commits before one
   // changed() (a double click that opens a text) are a single step.
   let pending = false;
+  // The drawing when the step opened: its elements (the same objects, never changed in place) and background.
+  let before = null;
   // Whether the drawing already passed the format's limits when the step opened (a scene an embedder passed in):
   // then a change isn't undone for it, or nothing could be changed.
   let overBefore = false;
@@ -488,15 +490,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const snapshot = () => JSON.stringify({ background: scene.background, elements: scene.elements });
   function commit() {
     if (pending) return;
-    undo.push(snapshot());
-    if (undo.length > 200) undo.shift();
+    steps.push(snapshot());
+    before = { elements: scene.elements.slice(), background: scene.background };
     overBefore = !!E.overLimits(scene);
     pending = true;
   }
   // Drops the step opened by commit() (the change was cancelled).
   function discard() {
     if (!pending) return;
-    undo.pop();
+    steps.pop();
+    before = null;
     pending = false;
   }
   // What a drawing can hold (docs/FORMAT.md). A change that would pass it is undone with this notice, instead of
@@ -505,7 +508,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function changed() {
     if (pending && !overBefore && E.overLimits(scene)) {
       pending = false;
-      const s = JSON.parse(undo.pop());
+      before = null;
+      const s = JSON.parse(steps.pop());
       scene.elements = s.elements;
       scene.background = s.background;
       selected = new Set([...selected].filter((id) => byId(id)));
@@ -517,14 +521,23 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     }
     if (pending) {
       pending = false;
-      if (undo[undo.length - 1] === snapshot()) undo.pop();
-      else redo.length = 0;
+      if (unchanged(before)) steps.pop();
+      else steps.clearRedo();
+      before = null;
     }
     redraw();
     syncPanel();
     onChange(getScene());
   }
+  // Whether the drawing is as it was when the step opened, without writing it all out again: elements that are the
+  // same objects didn't change; only the others are compared as text (a move by nothing makes a new, equal object).
+  function unchanged(b) {
+    const now = scene.elements;
+    if (!b || b.background !== scene.background || b.elements.length !== now.length) return false;
+    return now.every((e, i) => e === b.elements[i] || JSON.stringify(e) === JSON.stringify(b.elements[i]));
+  }
   function restore(json) {
+    if (json === null) return;
     const s = JSON.parse(json);
     scene.elements = s.elements;
     scene.background = s.background;
@@ -533,14 +546,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     changed();
   }
   function doUndo() {
-    if (!undo.length) return;
-    redo.push(snapshot());
-    restore(undo.pop());
+    if (!steps.canUndo) return;
+    steps.pushRedo(snapshot());
+    restore(steps.pop());
   }
   function doRedo() {
-    if (!redo.length) return;
-    undo.push(snapshot());
-    restore(redo.pop());
+    if (!steps.canRedo) return;
+    steps.push(snapshot());
+    restore(steps.popRedo());
   }
 
   // --- Tools and style ---
@@ -2108,8 +2121,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     scene = structuredClone(next);
     update(scene.elements);
     selected.clear();
-    undo.length = 0;
-    redo.length = 0;
+    steps.clear();
+    before = null;
     pending = false;
     if (fit) requestAnimationFrame(() => zoomToFit());
     redraw();

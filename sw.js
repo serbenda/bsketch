@@ -3,7 +3,7 @@
 // sketch's service worker: keeps the site (HTML, CSS, JS, font and icon) so it opens offline.
 // Drawings never go through here: they live in the browser or in the files you save.
 
-const VERSION = 'sketch-v26';
+const VERSION = 'sketch-v27';
 const SHELL = [
   './',
   'index.html',
@@ -18,6 +18,7 @@ const SHELL = [
   'js/templates.js',
   'js/textdiagram.js',
   'js/editor.js',
+  'js/history.js',
   'js/i18n.js',
   'js/pdf.js',
   'js/prefs.js',

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
+import { createHistory, MAX_STEPS, MAX_CHARS } from '../js/history.js';
 
 // An object that counts how often it is read (a file with far more than can be kept must not be read past the limit).
 function counted(counter, value) {
@@ -146,4 +147,31 @@ test('saving: a new or opened drawing changes the list in memory only once the l
   storage.failing = false;
   assert.equal(D.openDrawing(storage, idx, before.active), true);
   assert.equal(idx.active, before.active);
+});
+
+test('undo history: bounded by size as well as by count, oldest first, the last step always kept', () => {
+  assert.ok(MAX_STEPS === 200 && MAX_CHARS >= 32 * 1024 * 1024);
+  const h = createHistory({ maxSteps: 5, maxChars: 1000 });
+  for (let i = 0; i < 8; i++) h.push(`${i}`.padEnd(100, '.'));
+  assert.equal(h.steps, 5, 'by count');
+  for (let i = 0; i < 20; i++) h.push(`b${i}`.padEnd(300, '.'));
+  assert.ok(h.chars <= 1000, `by size: ${h.chars}`);
+  assert.equal(h.pop().slice(0, 3), 'b19', 'the newest stays');
+  // A single step bigger than the budget is still kept: the last change can always be undone.
+  h.clear();
+  h.push('x'.repeat(5000));
+  assert.equal(h.canUndo, true);
+  // Redo steps count too: the farthest ones go when an undo step comes in over the budget.
+  h.clear();
+  h.push('a'.repeat(400));
+  h.pushRedo('r1'.padEnd(400, '.'));
+  h.pushRedo('r2'.padEnd(400, '.'));
+  assert.ok(h.chars <= 1000);
+  assert.equal(h.popRedo().slice(0, 2), 'r2', 'the nearest redo stays');
+  // A large drawing edited many times stays within the default budget.
+  const big = createHistory();
+  const step = 'x'.repeat(4 * 1024 * 1024);
+  for (let i = 0; i < 40; i++) big.push(step + i);
+  assert.ok(big.chars <= MAX_CHARS, `${big.chars}`);
+  assert.ok(big.steps < 40);
 });

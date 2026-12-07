@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Undo history bounded by size
+- **Phase / issue:** P30 (finding 6 of the Codex audit)
+- **What:** the undo and redo steps live in `js/history.js`: at most 200 steps and 64 Mi characters (about 128 MB)
+  between them; past either, the oldest undo steps go first, then the farthest redo ones; the newest undo step always
+  stays. Closing a step no longer writes the whole drawing out again to see whether it changed: elements that are
+  the same objects as when the step opened are unchanged (they are never changed in place), and only the others are
+  compared. `sw.js` keeps the new file (cache `sketch-v27`).
+- **Why:** each step is a full copy of the drawing, so 200 steps of a big drawing could hold gigabytes and crash the
+  tab; and every change serialized the whole drawing twice.
+- **Rejected:** keeping steps as shared element arrays instead of text (far smaller, but one change in place anywhere
+  would silently corrupt the history; text can't be changed); operation deltas (a rewrite of every action).
+- **Files:** js/history.js (new), js/editor.js, sw.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: the undo history is bounded by size, and closing a step doesn't serialize the drawing again
+- **Tested:** `npm test` 88 (by count, by size, a step bigger than the budget kept, redo trimmed, forty 4 MB steps);
+  e2e in Chrome: undo, the keyboard walkthrough, offline, portable and the 10,000-element test pass.
+- **Pending:** the rest of P30.
+
 ## 2026-12-07 — Saving never loses work: failed saves and two tabs
 - **Phase / issue:** P30 (findings 2 and 3 of the Codex audit)
 - **What:** a save that fails (a full or blocked storage) leaves the change waiting: `flush()` resolves false and
