@@ -1429,3 +1429,425 @@ test('a drawing that stopped the page while being shown is not opened again on t
     await page.close();
   }
 });
+
+// --- P30: fixes from the Codex audit (2026-12-07) ---
+
+// Opens a drawing made in the page (a .sketch file with these elements) as a new drawing.
+async function openMade(page, elementsJs, name = 'made.sketch') {
+  await page.eval(`(() => {
+    const elements = ${elementsJs};
+    const file = new File([JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements })], ${JSON.stringify(name)});
+    const dt = new DataTransfer(); dt.items.add(file);
+    const f = document.getElementById('file'); f.files = dt.files; f.dispatchEvent(new Event('change'));
+  })()`);
+  await page.waitFor(`document.getElementById("status").textContent.includes(${JSON.stringify(name)}) && !document.getElementById("canvas").inert`, 60000);
+}
+const statusText = (page) => page.eval('document.getElementById("status").textContent');
+
+test('the format\'s limits: a change that would pass them is not done, with a notice', { skip, timeout: 120000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // 19,999 elements: one more fits, two don't; duplicating them all doesn't.
+    await openMade(page, `Array.from({ length: 19999 }, (_, i) => ({ id: 'e' + i, type: 'rectangle', x: (i % 200) * 20, y: Math.floor(i / 200) * 20, w: 10, h: 10, seed: i }))`);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('a', { ctrl: true });
+    await page.press('d', { ctrl: true });
+    assert.match(await statusText(page), /go past what a drawing can hold/);
+    assert.equal((await scene(page)).elements.length, 19999, 'duplicating everything was not done');
+    await page.press('Escape');
+    await page.press('r');
+    await page.drag(at(-300, -300), at(-250, -250));
+    assert.equal((await scene(page)).elements.length, 20000, 'the 20,000th fits');
+    await page.eval('document.getElementById("status").textContent = ""');
+    await page.press('r');
+    await page.drag(at(-300, -200), at(-250, -150));
+    assert.match(await statusText(page), /go past what a drawing can hold/);
+    assert.equal((await scene(page)).elements.length, 20000, 'the 20,001st is not');
+    await page.press('z', { ctrl: true });
+    assert.equal((await scene(page)).elements.length, 19999, 'undo still goes back one step');
+
+    // A pencil stroke stops at 5,000 points.
+    await page.click('#menu-button');
+    await page.click('#new');
+    await page.waitFor('!document.getElementById("canvas").inert && JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 3');
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('p');
+    // 5,200 moves sent by the page itself (through the DevTools protocol each one waits for a frame).
+    const a = at(-200, 0);
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const ev = (type, i, buttons) => c.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: ${a.x} + (i % 400), clientY: ${a.y} + Math.floor(i / 400), bubbles: true, cancelable: true }));
+      ev('pointerdown', 0, 1);
+      for (let i = 1; i <= 5200; i++) ev('pointermove', i, 1);
+      ev('pointerup', 5200, 0);
+      return true;
+    })()`);
+    assert.match(await statusText(page), /go past what a drawing can hold/, 'the stroke says it is full');
+    const stroke = (await scene(page)).elements.find((e) => e.type === 'draw');
+    assert.ok(stroke, 'the stroke is kept');
+    assert.ok(stroke.points.length <= 5000 && stroke.points.length > 4000, `points: ${stroke.points.length}`);
+
+    // A text holds at most 10,000 characters.
+    await page.press('t');
+    await page.mouseClick(at(0, 150));
+    await page.waitFor('!document.querySelector(".sk-textbox").hidden');
+    await page.send('Input.insertText', { text: 'x'.repeat(10050) });
+    await page.press('Escape');
+    const text = (await scene(page)).elements.find((e) => e.type === 'text');
+    assert.equal(text.text.length, 10000);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a save that fails keeps the change, says so and stays on the drawing until it is saved', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.click('#menu-button');
+    await page.click('#new');
+    await page.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 2 && !document.getElementById("menu").open && !document.getElementById("canvas").inert');
+    const second = await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active');
+    // From now on the browser's storage refuses every write (a full disk, say).
+    await page.eval(`(() => { window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); }; return true; })()`);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-50, -50), at(50, 50));
+    await page.waitFor('document.getElementById("status").textContent.includes("Could not save")', 5000);
+    // Going to the other drawing: not done, the change would be lost.
+    await page.click('#menu-button');
+    await page.eval('document.getElementById("status").textContent = ""');
+    await page.click('.drawing-item', 'Drawing 1');
+    await page.waitFor('document.getElementById("status").textContent.includes("Could not save")', 5000);
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active'), second, 'still on the drawing that is not saved');
+    assert.equal(await page.eval('!!document.querySelector(\'.drawing-item[aria-current="true"]\')?.textContent.includes("Drawing 2")'), true);
+    assert.equal(JSON.parse(await stored(page, second)).elements.length, 0, 'nothing stored yet');
+    // The storage works again: the change is saved, then the other drawing opens.
+    await page.eval('(() => { IDBObjectStore.prototype.put = window.__put; return true; })()');
+    await page.click('.drawing-item', 'Drawing 1');
+    await page.waitFor(`JSON.parse(localStorage.getItem("sketch.drawings")).active !== ${JSON.stringify(second)}`);
+    assert.deepEqual(JSON.parse(await stored(page, second)).elements.map((e) => e.type), ['rectangle'], 'the change was kept');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('two tabs on the same drawing: neither overwrites the other, the later change is kept as a conflict copy', { skip }, async () => {
+  const a = await browser.newPage();
+  let b = null;
+  try {
+    await open(a);
+    b = await a.newTab();
+    await open(b);
+    const id = await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active');
+    const atA = await screen(a);
+    const atB = await screen(b);
+    // A background tab gets no frames and slow timers: each tab is brought to the front before it is used.
+    const front = async (p) => { await p.send('Page.bringToFront'); await p.eval('document.querySelector(".sk-editor").focus()'); };
+    const types = async (p, drawing) => JSON.parse(await stored(p, drawing)).elements.map((e) => e.type).join();
+    // B draws a box and saves it.
+    await front(b);
+    await b.eval('document.querySelector(".sk-editor").focus()');
+    await b.press('r');
+    await b.drag(atB(-200, -50), atB(-100, 50));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.deepEqual(JSON.parse(await stored(b, id)).elements.map((e) => e.type), ['rectangle']);
+    // A, still showing the drawing as it was, draws an ellipse: B's box is not overwritten.
+    await front(a);
+    await a.eval('document.querySelector(".sk-editor").focus()');
+    await a.press('o');
+    await a.drag(atA(100, -50), atA(200, 50));
+    // What is stored, not the notice: it goes after 3.5 s, and a slow runner can take longer than that to save.
+    await a.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 2', 15000);
+    assert.deepEqual(JSON.parse(await stored(a, id)).elements.map((e) => e.type), ['rectangle'], 'B\'s version is where it was');
+    const list = await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list');
+    assert.equal(list.length, 2);
+    const copy = list.find((d) => d.id !== id);
+    assert.match(copy.name, /conflict copy/);
+    assert.deepEqual(JSON.parse(await stored(a, copy.id)).elements.map((e) => e.type), ['ellipse'], 'A\'s version is the copy');
+    // A goes on in its copy, B in the original: no more copies.
+    await a.press('r');
+    await a.drag(atA(100, 100), atA(200, 150));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await types(a, copy.id), 'ellipse,rectangle');
+    await front(b);
+    await b.press('r');
+    await b.drag(atB(-200, 100), atB(-100, 150));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await types(b, id), 'rectangle,rectangle');
+    assert.equal((await a.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list')).length, 2);
+    // The same change saved by both: a save in every store this browser has (IndexedDB, and localStorage under its
+    // Web Lock), not a conflict.
+    const same = await a.eval(`(async () => {
+      const S = await import('./js/store.js');
+      const out = {};
+      for (const store of [await S.openSceneStore(indexedDB, null), S.webStore(localStorage)]) {
+        const r = [];
+        r.push(await store.swap('e2e-same', null, 'base'));
+        r.push(await store.swap('e2e-same', 'base', 'same'));
+        r.push(await store.swap('e2e-same', 'base', 'same'));
+        r.push(await store.swap('e2e-same', 'base', 'other'));
+        r.push(await store.get('e2e-same'));
+        await store.remove('e2e-same');
+        out[store.kind] = r;
+      }
+      out.locks = typeof navigator.locks?.request;
+      return out;
+    })()`);
+    assert.deepEqual(same, { indexeddb: [true, true, true, false, 'same'], localstorage: [true, true, true, false, 'same'], locks: 'function' });
+    assert.deepEqual(a.errors, []);
+    assert.deepEqual(b.errors, []);
+  } finally {
+    await b?.close();
+    await a.close();
+  }
+});
+
+test('pictures: sizes read from the headers the browser writes, and a picture too big is refused before decoding', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // PNG, JPEG and WebP as this browser encodes them: the header gives the same size as decoding.
+    const sizes = await page.eval(`(async () => {
+      const E = await import('./js/scene.js');
+      const c = document.createElement('canvas');
+      c.width = 1234; c.height = 567;
+      c.getContext('2d').fillRect(0, 0, 10, 10);
+      return ['image/png', 'image/jpeg', 'image/webp'].map((t) => E.imageSize(c.toDataURL(t)));
+    })()`);
+    assert.deepEqual(sizes, [{ w: 1234, h: 567 }, { w: 1234, h: 567 }, { w: 1234, h: 567 }]);
+    // A PNG that says it is 20,000 × 20,000: refused with its own notice, never decoded.
+    await page.eval(`(() => {
+      const bytes = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x4e, 0x20, 0, 0, 0x4e, 0x20, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'huge.png', { type: 'image/png' }));
+      const input = document.querySelector('.sk-editor input[type=file][accept^="image"]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+      return true;
+    })()`);
+    await page.waitFor('document.getElementById("status").textContent.includes("too big to use")', 5000);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(JSON.parse(await stored(page) || '{"elements":[]}').elements.length, 0, 'nothing went in');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a picture over 50 megapixels already in a drawing still shows, on screen and in an export', { skip, timeout: 120000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const E = await import('./js/scene.js');
+      const R = await import('./js/render.js');
+      const c = document.createElement('canvas');
+      c.width = 7200; c.height = 7200;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ff0000';
+      g.fillRect(0, 0, c.width, c.height);
+      const data = c.toDataURL('image/png');
+      c.width = 1; c.height = 1;
+      const scene = { ...E.emptyScene(), elements: [{ ...E.createElement('image', 0, 0), w: 100, h: 100, fileId: 'big' }], files: { big: data } };
+      const out = { fits: E.imageFits(data) };
+      const view = document.createElement('canvas');
+      view.width = 100; view.height = 100;
+      const ctx = view.getContext('2d', { willReadFrequently: true });
+      const red = (cx) => { const p = cx.getImageData(50, 50, 1, 1).data; return p[0] > 200 && p[1] < 50 && p[2] < 50; };
+      const until = Date.now() + 60000;
+      do {
+        ctx.clearRect(0, 0, 100, 100);
+        R.paintScene(ctx, scene, { width: 100, height: 100, background: false });
+        if (red(ctx)) break;
+        await new Promise((done) => setTimeout(done, 100));
+      } while (Date.now() < until);
+      out.shown = red(ctx);
+      R.forgetPictures(scene.files);
+      const blob = await R.toImageBlob(document, scene, { padding: 0, scale: 1 });
+      const bmp = await createImageBitmap(blob);
+      const ex = document.createElement('canvas');
+      ex.width = bmp.width; ex.height = bmp.height;
+      ex.getContext('2d').drawImage(bmp, 0, 0);
+      out.exported = red(ex.getContext('2d'));
+      return out;
+    })()`);
+    assert.deepEqual(r, { fits: false, shown: true, exported: true });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('an editor that is destroyed leaves no listener on the document', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const fullscreenListeners = async () => {
+      const { result } = await page.send('Runtime.evaluate', { expression: 'document' });
+      const { listeners } = await page.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+      return listeners.filter((l) => l.type === 'fullscreenchange').length;
+    };
+    const before = await fullscreenListeners();
+    assert.ok(before >= 1, 'the site\'s editor listens');
+    // An embedder (Snowlog) mounts and destroys editors as notes open and close.
+    await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      for (let i = 0; i < 3; i++) {
+        const box = document.createElement('div');
+        document.body.append(box);
+        createEditor(box).destroy();
+        box.remove();
+      }
+      return true;
+    })()`);
+    assert.equal(await fullscreenListeners(), before);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the presentation pen with a stylus: touches ignored after it, the cap inside a coalesced batch, pointercancel, slides', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // Two frames, so two slides.
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('Escape');
+    const before = await scene(page);
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    await page.press('p');
+    await page.eval(`(() => { document.querySelector('.sk-canvas').addEventListener('pointerdown', (e) => { window.__pointer = e.pointerId; }, true); return true; })()`);
+    const at = await screen(page);
+    const px = (x, y) => page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.querySelector('.sk-canvas'); const r = c.getBoundingClientRect(); const k = c.width / r.width; const p = c.getContext('2d').getImageData(Math.round((r.width / 2 + ${x}) * k), Math.round((r.height / 2 + ${y}) * k), 1, 1).data; done([p[0], p[1], p[2]]); })))`);
+    const red = async (x, y) => { const [r, g, b] = await px(x, y); return r > 180 && g < 110 && b < 110; };
+    const mouse = (type, p, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, pointerType: 'pen', ...extra });
+    // A stylus stroke: pressed, moved, lifted.
+    async function pen(a, b, { lift = true } = {}) {
+      await mouse('mouseMoved', a);
+      await mouse('mousePressed', a, { button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 1; i <= 8; i++) await mouse('mouseMoved', { x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }, { button: 'left', buttons: 1 });
+      if (lift) await mouse('mouseReleased', b, { button: 'left', buttons: 0, clickCount: 1 });
+    }
+    async function finger(a, b) {
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+      for (let i = 1; i <= 8; i++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    // Before any stylus, a finger draws.
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await finger(at(-150, -100), at(150, -100));
+    assert.ok(await red(0, -100), 'a finger draws while no stylus has');
+    await page.press('c');
+    // The stylus draws (pointerType "pen")…
+    await pen(at(-150, 60), at(150, 60));
+    assert.ok(await red(0, 60), 'the stylus draws');
+    // …and from then on a touch is the hand resting on the screen.
+    await finger(at(-150, 120), at(150, 120));
+    assert.ok(!(await red(0, 120)), 'touches are ignored after a stylus');
+
+    // pointercancel (the system took the pointer): the stroke ends, later moves of that pointer draw nothing.
+    await page.press('c');
+    await pen(at(-150, 0), at(-50, 0), { lift: false });
+    assert.ok(await red(-100, 0));
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { pointerId: window.__pointer, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: type === 'pointercancel' ? 0 : 1, bubbles: true, cancelable: true }));
+      ev('pointercancel', ${at(-50, 0).x}, ${at(-50, 0).y});
+      for (let i = 1; i <= 10; i++) ev('pointermove', ${at(-50, 0).x} + i * 20, ${at(-50, 0).y});
+      return true;
+    })()`);
+    await mouse('mouseReleased', at(-50, 0), { button: 'left', buttons: 0, clickCount: 1 });
+    assert.ok(!(await red(100, 0)), 'nothing after pointercancel');
+
+    // The cap (20,000 points per slide) is checked for every point of a coalesced batch: a batch of 19,999 points
+    // in one place and then a sweep to the right stops before the sweep.
+    await page.press('c');
+    await pen(at(-100, 80), at(-100, 80), { lift: false });
+    const fit = await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const P = (x, y) => new PointerEvent('pointermove', { pointerId: window.__pointer, pointerType: 'pen', clientX: x, clientY: y, buttons: 1 });
+      const batch = [];
+      for (let i = 0; i < 19990; i++) batch.push(P(${at(-100, 80).x}, ${at(-100, 80).y}));
+      for (let i = 1; i <= 2000; i++) batch.push(P(${at(-100, 80).x} + i / 10, ${at(-100, 80).y}));
+      const last = batch[batch.length - 1];
+      const ev = new PointerEvent('pointermove', { pointerId: window.__pointer, pointerType: 'pen', clientX: last.clientX, clientY: last.clientY, buttons: 1, bubbles: true, coalescedEvents: batch });
+      c.dispatchEvent(ev);
+      return ev.getCoalescedEvents().length;
+    })()`);
+    assert.equal(fit, 21990, 'the browser kept the batch');
+    await mouse('mouseReleased', at(100, 80), { button: 'left', buttons: 0, clickCount: 1 });
+    assert.ok(await red(-100, 80), 'the first points are drawn');
+    assert.ok(!(await red(60, 80)), 'past the cap, nothing');
+    // Full: a new stroke on this slide draws nothing until it is cleared.
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(!(await red(0, -60)), 'the slide is full');
+
+    // Each slide keeps its own ink; a slide that was cleared draws again.
+    await page.press('ArrowRight');
+    assert.ok(!(await red(-100, 80)), 'the next slide has none');
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(await red(0, -60), 'the next slide has room');
+    await page.press('ArrowLeft');
+    assert.ok(await red(-100, 80), 'back: the first slide\'s ink is still there');
+    await page.press('c');
+    await pen(at(-150, -60), at(150, -60));
+    assert.ok(await red(0, -60), 'cleared: it draws again');
+    await page.press('Escape');
+    assert.deepEqual((await scene(page)).elements, before.elements, 'nothing went into the drawing');
+    assert.deepEqual(page.errors.filter((e) => !e.includes('willReadFrequently')), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a picture taken out by undo, or refused, is not kept in the drawing; redo brings it back', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+      document.body.append(box);
+      const ed = createEditor(box);
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30;
+      c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
+      const files = () => Object.keys(ed.getScene().files || {}).length;
+      const key = (k, shift = false) => ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey: shift, bubbles: true, cancelable: true }));
+      const out = {};
+      await ed.insertImage(new File([blob], 'a.png', { type: 'image/png' }));
+      out.inserted = files();
+      key('z');
+      out.undone = files();
+      key('y');
+      out.redone = files();
+      // A drawing at the limit: the next picture is refused, and its data doesn't stay behind.
+      ed.setScene({ type: 'sketch', version: 1, background: '#ffffff', elements: Array.from({ length: 20000 }, (_, i) => ({ id: 'e' + i, type: 'rectangle', x: i, y: 0, w: 5, h: 5, seed: i, stroke: '#000', fill: 'transparent', fillStyle: 'hachure', width: 1, dashed: false, roughness: 1, opacity: 1, fontSize: 20 })) });
+      out.refused = await ed.insertImage(new File([blob], 'b.png', { type: 'image/png' }));
+      out.afterRefused = files();
+      out.count = ed.getScene().elements.length;
+      ed.destroy();
+      box.remove();
+      return out;
+    })()`);
+    assert.deepEqual(r, { inserted: 1, undone: 0, redone: 1, refused: false, afterRefused: 0, count: 20000 });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

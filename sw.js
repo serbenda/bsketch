@@ -3,7 +3,7 @@
 // sketch's service worker: keeps the site (HTML, CSS, JS, font and icon) so it opens offline.
 // Drawings never go through here: they live in the browser or in the files you save.
 
-const VERSION = 'sketch-v26';
+const VERSION = 'sketch-v28';
 const SHELL = [
   './',
   'index.html',
@@ -53,7 +53,8 @@ self.addEventListener('fetch', (ev) => {
         fetch(req),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
       ]);
-      if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+      // The worker is kept alive until the copy is written (it could be stopped as soon as the page has its answer).
+      if (res.ok && res.type === 'basic') ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
       return res;
     } catch (e) {
       const hit = await cache.match(key, { ignoreSearch: true });

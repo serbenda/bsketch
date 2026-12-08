@@ -16,6 +16,308 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — The two-tab test waits for what is stored
+- **Phase / issue:** P30 (PR #57's CI)
+- **What:** the e2e test "two tabs on the same drawing" now waits for the conflict copy to be in the drawings list
+  (up to 15 s), instead of waiting 5 s for the notice.
+- **Why:** on a slow CI runner the conflict save took longer than the wait, so the test failed though the code
+  worked; the notice also goes away after 3.5 s, so it is a poor thing to wait for.
+- **Rejected:** a longer wait for the notice (it still goes after 3.5 s).
+- **Files:** tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** test: the two-tab test waits for the conflict copy to be stored, not for the notice
+- **Tested:** the test locally in Chrome; the PR's CI.
+- **Pending:** —
+
+## 2026-12-07 — serde_json 1.0.157 in the desktop app
+- **Phase / issue:** — (Dependencies check on PR #57)
+- **What:** `desktop/src-tauri/Cargo.lock` moves serde_json from 1.0.154 to 1.0.157 (same dependencies; version and
+  checksum from the crates.io index).
+- **Why:** two advisories published today (RUSTSEC-2026-0649 and RUSTSEC-2026-0650) made OSV-Scanner fail the
+  Dependencies check; 1.0.157 fixes both.
+- **Rejected:** ignoring them in `osv-scanner.toml` (a fixed version exists); waiting for Dependabot (it blocks the PR).
+- **Files:** desktop/src-tauri/Cargo.lock, docs/WORKLOG.md
+- **Commits:** build: serde_json 1.0.157 in the desktop app (RUSTSEC-2026-0649, RUSTSEC-2026-0650)
+- **Tested:** the Dependencies check on the PR; the desktop builds in CI (Linux, Windows).
+- **Pending:** —
+
+## 2026-12-07 — P30 review: the docs, and the security reviews on record
+- **Phase / issue:** P30, review round (item 9)
+- **What:** STATE says the pen is merged into `main` (PR #51) and not yet released, and that P30 and its review
+  round wait on `development`; P30's Result gets the review round and the new test counts. `pictureCache` in
+  `js/render.js` is marked test-only (done with item 7). README's project structure needs no change: no module was
+  added or removed in the end (`js/history.js` went back into `js/editor.js`). Security review on record: P30's
+  changes were reviewed by the security-reviewer and by a Codex adversarial review, in both rounds (the audit's fixes,
+  then this review round); the second round's findings are items 2–8 above (the JPEG header bypass among them,
+  Medium, reproduced and fixed).
+- **Why:** STATE still said the pen was waiting for its PR to `main`, which was merged, and the security reviews
+  had no record in the WORKLOG.
+- **Rejected:** a separate entry per review (one record of both rounds says the same).
+- **Files:** docs/STATE.md, docs/phases/P30-audit-fixes.md, docs/WORKLOG.md
+- **Commits:** docs: P30's review round, the pen merged, and the security reviews on record
+- **Tested:** `npm test` 95; e2e 46 in Chrome; Semgrep p/default clean; `scripts/check-records.sh` and its tests.
+- **Pending:** finding 4 (`.github/`, the owner's); the owner reviews and pushes.
+
+## 2026-12-07 — P30 review: pictures already in a file show again, and decoding has a hard ceiling
+- **Phase / issue:** P30, review round (items 6 and 7)
+- **What:** in `js/render.js`, a decode starts only through `admit`: the least recently painted pictures go first
+  (not those painted in the last 5 s), then a picture starts only if the decoded and decoding total stays within
+  `PICTURE_CEILING` (2 × `PICTURE_CACHE_PIXELS`); one that doesn't is a grey box and is tried again every 500 ms
+  (`onImageReady`). A picture over 50 megapixels (only from a file: inserts and pastes are still refused) is decoded
+  again, one at a time (`bigDecode`) and only while the total is within the ceiling. One whose header gives no size
+  stays a grey box. A failed decode frees its pixels. `paintScene` is now driven by a generator (`paintSteps`) that
+  yields each visible picture: the editor gets it from the cache, and `toImageBlob` (`paintSceneOnce`) decodes one
+  at a time outside the cache and lets each go once painted. `imagesReady` is gone (only the export used it).
+  `pictureCache` is marked test-only. THREAT_MODEL's row says what holds, in numbers.
+- **Why:** pictures over 50 megapixels in valid v1 files had become grey boxes (the format is frozen), and the
+  budget only trimmed pictures not painted lately, so a burst, or an export that decoded every picture at once,
+  could go far past it.
+- **Rejected:** decoding pictures with no size from the header (nothing would bound them; few real files lack a
+  readable header, documented as the one case still grey); showing pictures over 50 megapixels in on-page SVG
+  (library thumbnails, Snowlog's previews), where the browser decodes them outside any budget: left out, documented.
+- **Files:** js/render.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/THREAT_MODEL.md, CHANGELOG.md,
+  docs/WORKLOG.md
+- **Commits:** fix: pictures over 50 megapixels in a file show again, one decode at a time, and no decode starts past a hard ceiling
+- **Tested:** a unit test with a stand-in Image: a burst of ten 36-megapixel pictures starts seven (the ceiling), the
+  rest wait and start once the first go; two 64-megapixel pictures decode one after the other and both paint; one
+  with no size never decodes; an export never has two decodes at once and keeps nothing. It fails on the old code.
+  e2e in Chrome: a 51.8-megapixel PNG in a drawing paints on a canvas and in a PNG export (fails on the old code).
+- **Pending:** item 9 (docs).
+
+## 2026-12-07 — P30 review: a JPEG's size read the way libjpeg reads it
+- **Phase / issue:** P30, review round (item 5, security, Medium, reproduced)
+- **What:** `jpegSize` follows libjpeg's `next_marker`/`read_markers`: non-marker bytes, FF 00 (a stuffed byte) and
+  FF fill bytes are skipped; RSTn and TEM have no length; only APPn (E0–EF), COM, DQT, DHT, DAC, DRI and DNL are
+  skipped by their length; the first SOFn gives the size. Any other marker before it (SOS, EOI, a second SOI, JPG,
+  JPGn, reserved), a length under 2 or a cut SOF gives null, so the picture is not decoded.
+- **Why:** the old reader took FF 00 for a segment with a length and landed on a fake 1x1 SOF hidden in a comment,
+  so a crafted 8000x8000 picture passed the 50-megapixel check and was decoded.
+- **Rejected:** only refusing FF 00 and unknown markers (the coordinator's first option): following libjpeg also
+  reads valid files that have garbage between markers, which libjpeg and the browser decode.
+- **Files:** js/scene.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: a JPEG's size is read the way libjpeg reads its markers, so a fake size can't hide the real one
+- **Tested:** a test built at runtime like the reported file (FF 00 00 09, then a comment holding a fake 1x1 SOF, then
+  the real 8000x8000 SOF) gives 8000x8000 and is refused; it fails with the old reader. The reported file itself
+  (scratchpad) also reads 8000x8000. Fail-closed cases for SOS, EOI, SOI, JPG, JPGn, reserved, short length, cut SOF.
+- **Pending:** the rest of the review round.
+
+## 2026-12-07 — P30 review: merges within the limits, saves under a lock, the same change is a save
+- **Phase / issue:** P30, review round (items 2, 3 and 4)
+- **What:** `mergeScenes` checks the union with `overLimits`: past a limit it returns mine alone, `conflict: true`
+  and `limit`, so a merge of two scenes that fit never gives one `serializeScene` refuses. `webStore.swap` runs its
+  read-compare-write inside `navigator.locks.request('bsketch-scene-<id>')` (`locked`); without `navigator.locks` it
+  runs as before, with a comment saying what that leaves. Every store's `swap` (IndexedDB, localStorage, memory)
+  resolves true when what is stored is already the text being written. The embedder contract (`over_limits` caught
+  like a failed save, `limit` kept like a conflict) is in ARCHITECTURE's Snowlog bullet, the CHANGELOG and STATE.
+- **Why:** Snowlog's merge-and-save could join two valid scenes into one serializeScene refuses on every save;
+  localStorage's read and write are two calls that two tabs could interleave; and two tabs making the same change
+  got a needless conflict copy.
+- **Rejected:** a Web Lock around the IndexedDB swap too (its readwrite transactions over one store already run one
+  at a time, so the lock would add a round trip and nothing else); cutting the merged scene to fit (it would drop
+  someone's elements silently).
+- **Files:** js/scene.js, js/store.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/ARCHITECTURE.md,
+  CHANGELOG.md, docs/STATE.md, docs/phases/P30-audit-fixes.md, docs/WORKLOG.md
+- **Commits:** fix: a merge past the limits is a conflict, saves to localStorage take a lock, and the same change twice is a save
+- **Tested:** `npm test`: three new tests in `tests/audit.test.mjs` (merge past the elements limit; the lock held
+  before any read, and no lock; the same change in memory and localStorage), each failing without its fix; e2e in
+  Chrome: IndexedDB and localStorage (with the browser's real Web Locks) save the same change as a save.
+- **Pending:** the rest of the review round.
+
+## 2026-12-07 — P30 review: undo steps back in the editor, and pictures that leave go
+- **Phase / issue:** P30, review round (items 1 and 8)
+- **What:** `createHistory` (with `MAX_STEPS`, `MAX_CHARS`) moves from `js/history.js` into `js/editor.js`, and
+  `js/history.js` is removed (`sw.js` no longer lists it; cache `sketch-v28`). A step now holds the pictures its
+  elements use (the drawing's own strings, no copies), and the history's size counts them once each. The drawing
+  keeps only the pictures its elements use: a picture taken out by undo, or whose insert was refused for passing the
+  limits, is dropped from `scene.files` and lives on only in the steps that hold it; undo or redo brings it back.
+  `insertImage` resolves false when the insert was refused.
+- **Why:** Snowlog's `scripts/update-sketch.mjs` copies the engine's files by name, so a new module broke its copy;
+  and an undone or refused picture stayed in memory with nothing using it, outside the history's budget.
+- **Rejected:** folding it into `js/scene.js` (it is the editor's, and scene.js stays the file format and geometry);
+  keeping the pictures in `scene.files` and only counting them (they would still never go).
+- **Files:** js/editor.js, js/history.js (removed), sw.js, docs/ARCHITECTURE.md, tests/audit.test.mjs,
+  tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: the undo steps live in the editor again, and a picture no step or element uses is let go
+- **Tested:** `npm test` 91 (the history test now with pictures: counted once, freed with their last step); e2e in
+  Chrome: insert, undo, redo and a refused insert, read from an editor's `getScene().files`; undo, limits, pictures
+  and the 10,000-element tests pass.
+- **Pending:** the rest of the review round.
+
+## 2026-12-07 — P30 closed
+- **Phase / issue:** P30
+- **What:** the phase's Result, STATE (P30 done, finding 4 as the owner's item), ROADMAP ✅, CHANGELOG (Fixed and
+  Security under Unreleased), THREAT_MODEL (huge files; a new row for lost work), RISKS (R-005) and ARCHITECTURE
+  (`js/history.js`; how saving and the limits work).
+- **Why:** the phase's fixes are all in, and closing a phase updates these records.
+- **Rejected:** nothing.
+- **Files:** docs/phases/P30-audit-fixes.md, docs/STATE.md, docs/ROADMAP.md, docs/THREAT_MODEL.md, docs/RISKS.md,
+  docs/ARCHITECTURE.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** docs: P30 closed
+- **Tested:** `npm test` 91; e2e 44 in Chrome; Semgrep p/default clean; `scripts/check-records.sh` and
+  `scripts/test-check-records.sh` pass.
+- **Pending:** the owner reviews and pushes, and applies finding 4 in `.github/workflows/pages.yml`. Snowlog's next
+  engine update: `serializeScene` now throws `over_limits` for a scene past the format's limits (Snowlog should
+  catch it like a failed save), and `createEditor`'s `destroy()` forgets the scene's pictures.
+
+## 2026-12-07 — Tests for the presentation pen's tablet paths
+- **Phase / issue:** P30 (finding 12 of the Codex audit)
+- **What:** an e2e walkthrough of the pen with a stylus (`pointerType: "pen"` through DevTools): a finger draws
+  before any stylus, the stylus draws, touches are then ignored; `pointercancel` ends the stroke so later moves of
+  that pointer draw nothing; one coalesced batch of 21,990 points (19,990 in one place, then a sweep) stops at the
+  20,000-point cap inside the batch, and a full slide takes no new stroke until cleared; each slide keeps its own ink.
+- **Why:** the existing pen test used the mouse only, so a regression in the stylus, touch, coalesced-batch or cancel
+  paths would have passed CI.
+- **Rejected:** a test hook in the editor to read the ink (the pixels on the canvas say it without changing the code).
+- **Files:** tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** test: the presentation pen with a stylus, touches, a coalesced batch over the cap and pointercancel
+- **Tested:** e2e in Chrome; checked against three broken copies of the editor (touch suppression removed, the cap
+  checked outside the batch, `pointercancel` not handled): each one fails it.
+- **Pending:** the owner still tries the pen on a real tablet.
+
+## 2026-12-07 — destroy() removes the editor's document listener
+- **Phase / issue:** P30 (finding 10 of the Codex audit)
+- **What:** the editor's `fullscreenchange` handler is a named function, removed from `document` in `destroy()`.
+- **Why:** every editor mounted and destroyed (Snowlog does it as notes open and close) left a listener holding the
+  whole old editor, and all of them ran on every later full-screen change.
+- **Rejected:** an AbortController for every listener (the others are on the editor's own nodes, which go with it).
+- **Files:** js/editor.js, tests/e2e/editor.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: an editor that is destroyed takes its full-screen listener with it
+- **Tested:** e2e in Chrome: three editors created and destroyed leave the document's `fullscreenchange` listeners as
+  they were, counted with DevTools' `DOMDebugger.getEventListeners` (fails on the old code); `npm test` 91.
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — The service worker waits for its cache writes
+- **Phase / issue:** P30 (finding 9 of the Codex audit)
+- **What:** the copy the service worker keeps of each fetched file is written inside `ev.waitUntil(…)`, so the
+  worker lives until it is stored; a failed write is ignored as before.
+- **Why:** the worker could be stopped as soon as the page had its answer, before the copy was written, and an offline
+  start then got an older file.
+- **Rejected:** awaiting the write before answering (it would delay every request for nothing).
+- **Files:** sw.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: the service worker stays alive until its copy of a file is written
+- **Tested:** `npm test` 91: sw.js run in a `vm` with a stand-in cache whose write is held back; the extended lifetime
+  ends only after it (fails on the old code). e2e "opens offline once it has loaded" passes.
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — Pictures: size checked before decoding, a bounded cache
+- **Phase / issue:** P30 (finding 8 of the Codex audit)
+- **What:** `imageSize(data)` reads a picture's width and height from its header without decoding it (PNG's IHDR,
+  every GIF frame, JPEG's SOF markers, WebP's VP8, VP8L and VP8X), going by the bytes rather than the claimed type;
+  `imageFits` allows at most 50 megapixels and 32,768 pixels a side. Inserting a bigger picture says "too big to use"
+  before anything is decoded; one in a file stays in the file but is shown as a grey box and left out of library
+  thumbnails. The decoded pictures are kept up to about 134 million pixels and 300 pictures, least recently painted
+  first (one painted in the last 5 s stays, so pictures on screen are never decoded over and over), and an editor
+  that is destroyed forgets its scene's pictures (`forgetPictures`). New string in every language.
+- **Why:** a small file could declare a huge picture and make the browser allocate gigabytes when decoding it, and
+  the decoded pictures were kept by count only, across drawings and editors.
+- **Rejected:** decoding first and checking the size after (the allocation is what to avoid); a hard pixel budget
+  with no recency (pictures on screen past it would be decoded again on every paint); dropping too-big pictures from
+  files (the format is frozen: they stay, just not shown).
+- **Files:** js/scene.js, js/render.js, js/editor.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  docs/WORKLOG.md
+- **Commits:** fix: a picture's size is checked from its header before decoding, and decoded pictures are bounded
+- **Tested:** `npm test` 90 (each header, the bytes over the claimed type, broken headers, the limits; the cache with
+  a stand-in Image and clock: never decodes a too-big one, stays within budget, keeps what was just painted, forgets
+  an editor's); e2e in Chrome: the headers of PNG, JPEG and WebP as Chrome encodes them, and a 20,000 × 20,000 PNG
+  refused with its notice (fails on the old code).
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — Undo history bounded by size
+- **Phase / issue:** P30 (finding 6 of the Codex audit)
+- **What:** the undo and redo steps live in `js/history.js`: at most 200 steps and 64 Mi characters (about 128 MB)
+  between them; past either, the oldest undo steps go first, then the farthest redo ones; the newest undo step always
+  stays. Closing a step no longer writes the whole drawing out again to see whether it changed: elements that are
+  the same objects as when the step opened are unchanged (they are never changed in place), and only the others are
+  compared. `sw.js` keeps the new file (cache `sketch-v27`).
+- **Why:** each step is a full copy of the drawing, so 200 steps of a big drawing could hold gigabytes and crash the
+  tab; and every change serialized the whole drawing twice.
+- **Rejected:** keeping steps as shared element arrays instead of text (far smaller, but one change in place anywhere
+  would silently corrupt the history; text can't be changed); operation deltas (a rewrite of every action).
+- **Files:** js/history.js (new), js/editor.js, sw.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: the undo history is bounded by size, and closing a step doesn't serialize the drawing again
+- **Tested:** `npm test` 88 (by count, by size, a step bigger than the budget kept, redo trimmed, forty 4 MB steps);
+  e2e in Chrome: undo, the keyboard walkthrough, offline, portable and the 10,000-element test pass.
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — Saving never loses work: failed saves and two tabs
+- **Phase / issue:** P30 (findings 2 and 3 of the Codex audit)
+- **What:** a save that fails (a full or blocked storage) leaves the change waiting: `flush()` resolves false and
+  keeps `pending` until a write is confirmed; switching drawings, a new drawing, opening a file, a template or a
+  language change stay on the drawing (its notice offers "Save"), and the next change or switch tries again. Saves
+  run one after another. `createDrawing` and `openDrawing` change the list in memory only once it is stored. Two tabs:
+  every store has `swap(id, expected, text)`, which writes only if the stored drawing is still the one this tab read
+  or wrote (in IndexedDB, read and write in one transaction); when another tab changed it, this tab's version is kept
+  as a new drawing, "<name> (conflict copy)", which this tab goes on with, and a notice says so. New strings in every
+  language. `tests/e2e/cdp.mjs` can open a second tab in the same context (`page.newTab()`).
+- **Why:** a failed save was only a notice, and switching drawings then replaced the only copy of the change; and two
+  tabs on one drawing silently overwrote each other's work, the last save winning.
+- **Rejected:** a revision number stored with each drawing (it would change what is stored; comparing the stored text
+  does the same without that); a BroadcastChannel or Web Lock (the check inside one IndexedDB transaction is enough to
+  never lose work; a tab that is behind gets a copy rather than a live refresh); refreshing an idle tab when it gets
+  focus (small, but it would change the view under the user; left as a possible improvement).
+- **Files:** js/app.js, js/store.js, js/drawings.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  tests/e2e/cdp.mjs, docs/WORKLOG.md
+- **Commits:** fix: a failed or concurrent save keeps the change, and another tab's work is never overwritten
+- **Tested:** `npm test` 87 (`swap` in memory and localStorage stores; `createDrawing`/`openDrawing` with a throwing
+  storage); e2e in Chrome: IndexedDB `put` made to throw, the change survives a switch attempt and is saved once
+  writes work; two tabs on one drawing, the later save becomes a conflict copy and both go on (both fail on the old
+  code).
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — The format's limits kept while drawing
+- **Phase / issue:** P30 (finding 1 of the Codex audit)
+- **What:** `overLimits(scene)` says which of the format's limits a drawing passes (20,000 elements, 5,000 points per
+  line, 10,000 characters per text, 500 pictures, 60 MB of pictures), and `serializeScene` throws `over_limits`
+  instead of writing such a drawing. The editor checks when a change closes (`changed()`): one that would pass a limit
+  is undone at once, with a notice. That covers every way in (duplicate, draw, paste, text to diagram, pictures,
+  library items, Ctrl+arrow keys). A pencil stroke stops growing at 5,000 points (with the notice) and the text box
+  takes at most 10,000 characters. The library keeps its pictures within 60 MB when an item is added or a library
+  imported: what doesn't fit is left out with the "library is full" notice (before, importing dropped the oldest
+  items past 200 without a word). Save says so if the drawing can't be written. New strings in every language.
+- **Why:** the editor could save a drawing bigger than the format allows, and opening it again cut it without a word
+  (duplicating 11,000 elements lost 2,000 on the next open).
+- **Rejected:** checking each action on its own (easy to miss one; the check when a change closes covers them all);
+  cutting the drawing to the limits when saving (that is the silent loss being fixed); a check on coordinates
+  beyond ±1,000,000 (not among the findings; noted in the phase).
+- **Files:** js/scene.js, js/editor.js, js/app.js, js/i18n.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs,
+  docs/WORKLOG.md
+- **Commits:** fix: a change that would pass the format's limits is undone with a notice, never saved and cut
+- **Tested:** `npm test` 85 (limits at and past each boundary, `serializeScene` refusing, libraries as `parseLibrary`
+  keeps them); e2e in Chrome: duplicating 19,999 elements, the 20,001st rectangle, a 5,200-move pencil stroke and a
+  10,050-character text (fails on the old code).
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — Opening files: cut before mapping, and duplicate ids
+- **Phase / issue:** P30 (findings 5 and 7 of the Codex audit)
+- **What:** `fromExcalidraw` cuts an element's points to 5,000 before turning them into objects, and `parseLibrary`
+  cuts the items to 200 before looking at them (all three library forms). A file whose elements repeat an id: the
+  first keeps it, and what refers to it (arrows, texts) goes to that one; later ones get new ids (`uniqueIds`, in
+  `withFiles`, so `.sketch`, Excalidraw files, libraries and the browser's storage all go through it). The format's
+  limits are exported constants (`MAX_ELEMENTS`, `MAX_POINTS`, `MAX_TEXT`, `MAX_FILES`).
+- **Why:** a file with millions of points or items made millions of objects that were thrown away right after,
+  enough to freeze the tab; and with two elements sharing an id, deleting one deleted both.
+- **Rejected:** refusing a file with duplicate ids (the owner's instruction prefers repairing it; nothing is lost);
+  detaching references to a repeated id (they go to the first, which is what a reader would expect).
+- **Files:** js/scene.js, tests/audit.test.mjs, docs/WORKLOG.md
+- **Commits:** fix: imports cut what they can't keep before mapping it, and repeated ids get new ones
+- **Tested:** `npm test` 84; the new tests count reads past the limits with proxies (they fail on the old code) and
+  check a valid file keeps its ids.
+- **Pending:** the rest of P30.
+
+## 2026-12-07 — P30 opened; the 2.0.0 format fixture
+- **Phase / issue:** P30 (finding 11 of the Codex audit)
+- **What:** P30's phase file, its ROADMAP row and STATE. `tests/fixtures/format/sketch-2.0.0.sketch`, made by
+  `scripts/make-format-fixtures.mjs` from `v2.0.0` (now in its list); `tests/format.test.mjs` requires a file from
+  every release and from package.json's version, so the next release can't ship without its own.
+- **Why:** the format promise says every release adds its file, and 2.0.0 had none: a regression in a field only
+  2.0.0 writes would have passed.
+- **Rejected:** reading the list of releases from git tags in the test (the test would depend on the clone having
+  them).
+- **Files:** tests/fixtures/format/sketch-2.0.0.sketch, tests/format.test.mjs, scripts/make-format-fixtures.mjs,
+  docs/phases/P30-audit-fixes.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** test: the 2.0.0 format fixture, and the current version's is required
+- **Tested:** `npm test` 82 (the format test fails without the new file: checked by moving it away).
+- **Pending:** the rest of P30.
+
 ## 2026-12-05 — The pen's point cap, after review
 - **Phase / issue:** — a small improvement after 2.0, no phase; follows "A pen while presenting"
 - **What:** each slide's ink keeps a running count of its points instead of adding up every stroke on each move,

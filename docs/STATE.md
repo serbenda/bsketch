@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-07
 
 ## Where we are
 - **Mode:** full
@@ -13,10 +13,15 @@ Last updated: 2026-12-05
 - **Working branch:** `development`
 
 ## Current work
-- A pen while presenting (a small improvement for 2.x, no phase): on `development`, in the PR to `main`. The owner
-  tries it on a tablet with a stylus before the merge.
+- [P30](phases/P30-audit-fixes.md) done on `development`, with its review round (not pushed): the owner reviews and
+  pushes, then the PR to `main`.
+- A pen while presenting (a small improvement for 2.x, no phase): merged into `main` (PR #51), not yet released. The
+  owner tries it on a tablet with a stylus before the release.
 
 ## Recently done
+- [P30](phases/P30-audit-fixes.md): every finding of the Codex audit of 2026-12-07 but the owner's: the format's
+  limits kept while drawing, saves that never lose work (failures, two tabs), bounded undo and picture memory,
+  repeated ids, the 2.0.0 fixture, the pen's tablet tests.
 - **v2.0.0 released** (2026-12-02), tag on the built commit `4c80720`, with the three apps unsigned and their signed
   provenance (S8; version in PR #48). Own address https://bsketch.bendi.dev/, HTTPS enforced (R-006 mitigated).
 - [P24](phases/P24-signed-apps.md): dropped by the owner ("no puedo firmar"); R-001 accepted.
@@ -73,12 +78,15 @@ Last updated: 2026-12-05
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. The owner tries the pen on a tablet with a stylus; then merge and release.
-2. Snowlog takes the pen in its next engine update (`scripts/update-sketch.mjs`, R-004).
+1. The owner tries the pen (merged, PR #51) on a tablet with a stylus; then P30's PR to `main`, and the release.
+2. Snowlog takes the pen and P30 in its next engine update (`scripts/update-sketch.mjs`, R-004): its save, and its
+   merge-and-save, must catch `serializeScene`'s `over_limits` like a failed save, and treat `mergeScenes`'s
+   `limit` as a conflict (keep the other version apart), see ARCHITECTURE's Snowlog bullet.
 3. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
-- None.
+- **Owner:** P30's finding 4, the Pages workflow's `workflow_dispatch` without a `main` guard (`.github/`, owner-only):
+  the change is in [P30](phases/P30-audit-fixes.md) → *Owner items*.
 
 ## Open risks
 - R-001 unsigned executables (accepted), R-002 untested browsers and devices, R-003 AppImage's bundled WebKit,

@@ -105,8 +105,9 @@ const KEYS = {
 // U+2028/U+2029 line separators (which JSON leaves as they are).
 const lit = (v) => JSON.stringify(String(v)).replace(/[<>/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
-async function openPage(browser, { initScript, offline = false, width = 1280, height = 800, mobile = false } = {}) {
-  const { browserContextId } = await browser.send('Target.createBrowserContext');
+// `context`: another page's context, for a second tab that shares its storage (page.newTab()).
+async function openPage(browser, { initScript, offline = false, width = 1280, height = 800, mobile = false, context = null } = {}) {
+  const { browserContextId } = context ? { browserContextId: context } : await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
@@ -201,9 +202,12 @@ async function openPage(browser, { initScript, offline = false, width = 1280, he
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(k.text && !ctrl && !alt ? { text: k.text } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     },
+    // Another tab in the same context (same storage), as a user opening the site twice.
+    newTab: (opts = {}) => openPage(browser, { ...opts, context: browserContextId }),
     async close() {
       off();
-      await browser.send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+      if (context) await browser.send('Target.closeTarget', { targetId }).catch(() => {});
+      else await browser.send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
     },
   };
   return page;
