@@ -30,7 +30,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 ### Security
 - Less memory for a hostile or huge file: Excalidraw points and library items are cut before they are read; the undo
   history is bounded by size; a picture's size is read from its header (a JPEG's as the browser reads it) and a new
-  one over 50 megapixels is refused before decoding; decodes start only within a hard pixel ceiling, exports decode
+  one over 50 megapixels is refused before decoding; decodes start only within a hard pixel ceiling, and a picture whose header claims more than that ceiling
+  is never decoded (a grey box), exports decode
   one picture at a time, and an editor that closes forgets its pictures.
 
 ## [2.0.0] - 2026-12-02

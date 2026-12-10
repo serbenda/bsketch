@@ -87,7 +87,7 @@ entry point, dependency or network access.
   Pictures between 50 MP and the ceiling still show. Unit test "pictures: a size past the ceiling or the side limit
   is never decoded…"; THREAT_MODEL's denial-of-service row updated.
 - **How it was tested:** `npm test` 91 (new: `tests/audit.test.mjs`, 10 tests, and the format test); e2e 44 in
-  Chrome (6 new); after the review round, `npm test` 95 and e2e 46; Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
+  Chrome (6 new); after the review round, `npm test` 95 and e2e 46; after the follow-up, `npm test` 96 and e2e 46; Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
   `test-githooks.sh`.
 - **What was left out and why:** finding 4 (`.github/`, the owner's: see *Owner items*); refreshing an idle tab on
   focus and clamping moves past ±1,000,000 (see *Risks*).

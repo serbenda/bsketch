@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — The decode ceiling's records say what was tested and what is refused
+- **Phase / issue:** P30 follow-up (review of commit 00dba50)
+- **What:** P30's *How it was tested* adds the follow-up's counts (`npm test` 96, e2e 46); CHANGELOG's *Security*
+  says a picture whose header claims more than the ceiling is never decoded.
+- **Why:** The DoD review of 00dba50 found the phase still gave 95 tests and the CHANGELOG did not name the refusal.
+- **Rejected:** Moving `decodable` next to `imageFits` in scene.js (the architecture review's Low): Snowlog has
+  just copied render.js from 00dba50, and a docs-only commit keeps both copies the same.
+- **Files:** docs/phases/P30-audit-fixes.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh`.
+- **Pending:** —
+
 ## 2026-12-10 — A picture whose header claims a huge size is never decoded
 - **Phase / issue:** P30 follow-up (Snowlog P28's security review, finding M1)
 - **What:** `decodable(size)` in `js/render.js`: no decode, on screen (`picture`) or in an export (`decodeOnce`), of
