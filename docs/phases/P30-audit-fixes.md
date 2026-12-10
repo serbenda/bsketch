@@ -80,6 +80,12 @@ entry point, dependency or network access.
   scene; localStorage saves under a Web Lock; the same change saved twice is a save; a JPEG's size read as libjpeg
   reads its markers (a fake SOF behind FF 00 no longer hides the real one); pictures over 50 megapixels in a file
   show again, one decode at a time, under a hard pixel ceiling; exports decode one picture at a time.
+- **Follow-up** (2026-12-10, from Snowlog's P28 security review, M1): a picture past `imageFits` went down the
+  "over 50 MP" decode path with no upper bound, so a small, very compressible PNG whose header claims 30000 × 30000
+  crashed the tab on every open, and exports too (`decodeOnce`). Now `decodable` (in `js/render.js`) refuses any
+  decode, on screen or in an export, past `PICTURE_CEILING` pixels or a side over `MAX_IMAGE_SIDE`: a grey box.
+  Pictures between 50 MP and the ceiling still show. Unit test "pictures: a size past the ceiling or the side limit
+  is never decoded…"; THREAT_MODEL's denial-of-service row updated.
 - **How it was tested:** `npm test` 91 (new: `tests/audit.test.mjs`, 10 tests, and the format test); e2e 44 in
   Chrome (6 new); after the review round, `npm test` 95 and e2e 46; Semgrep p/default clean; `scripts/check-records.sh` and its tests, `test-guard.sh`,
   `test-githooks.sh`.
