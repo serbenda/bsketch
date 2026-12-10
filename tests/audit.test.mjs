@@ -6,7 +6,7 @@ import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
 import { createHistory, MAX_STEPS, MAX_CHARS } from '../js/editor.js';
-import { paintScene, toImageBlob, onImageReady, forgetPictures, pictureCache, PICTURE_CACHE_PIXELS, PICTURE_CEILING } from '../js/render.js';
+import { paintScene, toImageBlob, onImageReady, forgetPictures, pictureCache, PICTURE_CACHE_PIXELS, PICTURE_CEILING, decodable } from '../js/render.js';
 
 // An object that counts how often it is read (a file with far more than can be kept must not be read past the limit).
 function counted(counter, value) {
@@ -380,6 +380,44 @@ test('pictures: decodes start only within a hard ceiling, one over 50 MP at a ti
     assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'nothing kept');
   } finally {
     Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
+test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
+  const started = [];
+  globalThis.Image = class {
+    decode() {
+      started.push(this.src);
+      return Promise.resolve();
+    }
+  };
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  try {
+    // A hostile header: a few bytes that claim 30000 × 30000 (900 MP), or a side over 32768.
+    const huge = pngOf(30000, 30000);
+    const wide = pngOf(40000, 100);
+    assert.equal(decodable(E.imageSize(huge)), false);
+    assert.equal(decodable(E.imageSize(wide)), false);
+    assert.equal(decodable(null), false);
+    // A picture over 50 MP but within the ceiling, as a file from before the limit may hold, still decodes.
+    const ok = pngOf(16000, 16000); // 256 MP ≤ PICTURE_CEILING
+    assert.ok(16000 * 16000 <= PICTURE_CEILING);
+    assert.equal(decodable(E.imageSize(ok)), true);
+    const sc = scene([huge, wide, ok]);
+    const drawn = [];
+    paintScene(fakeCtx(drawn), sc, { width: 1e6, height: 1e6 });
+    assert.deepEqual(started, [ok], 'only the one within the ceiling starts');
+    await flush();
+    paintScene(fakeCtx(drawn), sc, { width: 1e6, height: 1e6 });
+    assert.deepEqual(drawn, [ok], 'the others are grey boxes');
+    forgetPictures(sc.files);
+    started.length = 0;
+    const out = [];
+    assert.equal(await toImageBlob(fakeDoc(out), sc), 'blob');
+    assert.deepEqual(started, [ok], 'an export decodes only the one within the ceiling');
+    assert.deepEqual(out, [ok]);
+  } finally {
     delete globalThis.Image;
   }
 });

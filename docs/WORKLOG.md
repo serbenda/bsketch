@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — The decode ceiling's records say what was tested and what is refused
+- **Phase / issue:** P30 follow-up (review of commit 00dba50)
+- **What:** P30's *How it was tested* adds the follow-up's counts (`npm test` 96, e2e 46); CHANGELOG's *Security*
+  says a picture whose header claims more than the ceiling is never decoded.
+- **Why:** The DoD review of 00dba50 found the phase still gave 95 tests and the CHANGELOG did not name the refusal.
+- **Rejected:** Moving `decodable` next to `imageFits` in scene.js (the architecture review's Low): Snowlog has
+  just copied render.js from 00dba50, and a docs-only commit keeps both copies the same.
+- **Files:** docs/phases/P30-audit-fixes.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh`.
+- **Pending:** —
+
+## 2026-12-10 — A picture whose header claims a huge size is never decoded
+- **Phase / issue:** P30 follow-up (Snowlog P28's security review, finding M1)
+- **What:** `decodable(size)` in `js/render.js`: no decode, on screen (`picture`) or in an export (`decodeOnce`), of
+  a picture whose header claims more than `PICTURE_CEILING` (2 × 2^27) pixels or a side over `MAX_IMAGE_SIDE`
+  (32,768); it is a grey box and stays in the file. Pictures over 50 megapixels up to the ceiling still show, one
+  decode at a time, as before. THREAT_MODEL's denial-of-service row and P30's Result say so.
+- **Why:** A picture failing `imageFits` went down the "over 50 MP" decode path with no upper bound: a small, very
+  compressible PNG claiming 30000 × 30000 (about 3.6 GB decoded) crashed the tab on every open of a hostile drawing,
+  for example one put in a Snowlog shared vault, and every export of it.
+- **Rejected:** Refusing every picture over 50 MP (files from before the limit hold valid ones that must still
+  show); a lower ceiling for the one big decode (the budget's ceiling is already the documented hard limit).
+- **Files:** js/render.js, tests/audit.test.mjs, docs/THREAT_MODEL.md, docs/phases/P30-audit-fixes.md,
+  docs/WORKLOG.md
+- **Tested:** `npm test` 96/96 (new: "pictures: a size past the ceiling or the side limit is never decoded, on
+  screen or in an export; up to it, it is"); e2e 46/46 in Google Chrome.
+- **Pending:** the owner (or the coordinator) pushes `development` and opens the PR; Snowlog copies this commit.
+
 ## 2026-12-07 — The two-tab test waits for what is stored
 - **Phase / issue:** P30 (PR #57's CI)
 - **What:** the e2e test "two tabs on the same drawing" now waits for the conflict copy to be in the drawings list
