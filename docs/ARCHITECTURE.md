@@ -48,6 +48,13 @@ flowchart LR
   the format's limits, so it must be caught like a failed save; `mergeScenes` never returns such a scene from two
   that fit: when their union would pass a limit it returns mine alone, `conflict: true` and `limit`, and the
   other version is kept apart like any conflict.
+  - **Localising the editor (i18n seam):** `createEditor(container, { … t })` takes an optional `t`, either a
+    translator function `(english) => translated` or a plain string map `{ english: translated, … }`. The editor's
+    UI strings (tool names, help text, status, screen-reader labels) are written in English in the code and passed
+    through `t`; a map falls back to the English text for any string it does not list. Omitting `t` keeps the UI in
+    English — no behaviour change. The engine never inserts translated text as HTML (it builds the DOM with
+    `textContent`), so a translation cannot inject markup. Snowlog passes its own `t`; the sketch site passes
+    `translator(lang)` from `js/i18n.js`.
 
 ## External sources
 | Source | What it provides | License | If it fails… |

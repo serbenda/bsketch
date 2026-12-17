@@ -8,6 +8,8 @@
 //
 // `library` (optional) is where the library of reusable pieces lives: { load(): Promise<text|null>,
 // save(text): Promise }. Without it the editor has no library. `onNotice(text)` shows a short message.
+// `t` (optional) localises the UI: a function (english) => translated, or a string map { english: translated };
+// omitted, the UI stays in English (see the i18n seam in docs/ARCHITECTURE.md).
 
 import * as E from './scene.js';
 import { paintScene, measureWithCanvas, fontReady, onImageReady, forgetPictures, toSvgElement, hasFlow } from './render.js';
@@ -177,8 +179,13 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
 // way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
 const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
 
-// t: translates the interface's English text (the site passes its own; by default English as written).
-export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
+// t: translates the interface's English text. An embedder (the sketch site, Snowlog) may pass either a function
+// `(english) => translated` or a plain string map `{ english: translated, … }`; a map falls back to the English
+// text for any string it doesn't list. Omitted, the UI stays in English as written (no behaviour change).
+export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t = null, library = null, onNotice = () => {} } = {}) {
+  const tr = typeof t === 'function'
+    ? t
+    : (t && typeof t === 'object' ? (s) => (Object.hasOwn(t, s) ? t[s] : s) : (s) => s);
   measureWithCanvas(document);
   let scene = initial ? structuredClone(initial) : E.emptyScene();
   scene.elements = E.syncBindings(scene.elements);

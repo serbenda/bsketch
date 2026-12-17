@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Engine i18n seam: createEditor's `t` accepts a function or a string map
+- **Phase / issue:** P31
+- **What:** `createEditor`'s `t` option now accepts either a translator function `(english) => translated` or a
+  plain string map `{ english: translated }` (normalised to a lookup with English fallback at the top of the
+  factory). Omitting `t` keeps the current English default — no behaviour change. Documented in ARCHITECTURE's
+  embedder contract and the editor's doc comment. New e2e test covers function, map, map-fallback and default.
+- **Why:** Snowlog embeds the editor and needs to localise its UI strings (tool names, help, status, SR labels)
+  with its own translations; before, `t` had to be a function, so an embedder with a dictionary object had to wrap
+  it. Making the seam additive lets Snowlog pass a map directly.
+- **Rejected:** A separate `createSketch` factory (there is only `createEditor`; the seam belongs on it); changing
+  the default from English (would break every current caller).
+- **Files:** js/editor.js, docs/ARCHITECTURE.md, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "the editor i18n seam" (map and function translate the toolbar labels,
+  unlisted strings stay English, default is English), pass.
+- **Pending:** the rest of P31; Snowlog re-copies editor.js and can now pass its own `t` map.
+
 ## 2026-12-17 — The big-picture decode stays within the picture-cache ceiling
 - **Phase / issue:** P31
 - **What:** `admit()` in `js/render.js` now requires `cachedPixels + px <= PICTURE_CEILING` on both paths; a

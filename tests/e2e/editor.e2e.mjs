@@ -1720,6 +1720,53 @@ test('an editor that is destroyed leaves no listener on the document', { skip },
   }
 });
 
+// P31: the engine i18n seam. An embedder (Snowlog) can pass createEditor a translator function or a string map to
+// localise the editor's UI strings; with nothing passed the UI stays English.
+test('the editor i18n seam: a translator function or a string map, English by default', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const label = (ed, name) => ed.root.querySelector('.sk-toolbar button[aria-label=' + JSON.stringify(name) + ']');
+      const make = (opts) => {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+        document.body.append(box);
+        const ed = createEditor(box, opts);
+        return { ed, box };
+      };
+      const out = {};
+      // Default: English.
+      let m = make({});
+      out.defaultAria = label(m.ed, 'Rectangle').getAttribute('aria-label');
+      out.defaultTitle = label(m.ed, 'Rectangle').title;
+      m.ed.destroy(); m.box.remove();
+      // A string map.
+      m = make({ t: { Rectangle: 'Rechteck', Ellipse: 'Ellipse-DE' } });
+      out.mapAria = label(m.ed, 'Rechteck') ? label(m.ed, 'Rechteck').getAttribute('aria-label') : null;
+      out.mapTitle = label(m.ed, 'Rechteck') ? label(m.ed, 'Rechteck').title : null;
+      // A string the map does not list falls back to English.
+      out.mapFallback = !!label(m.ed, 'Diamond');
+      m.ed.destroy(); m.box.remove();
+      // A translator function.
+      m = make({ t: (s) => (s === 'Rectangle' ? 'FN-Rect' : s) });
+      out.fnAria = label(m.ed, 'FN-Rect') ? label(m.ed, 'FN-Rect').getAttribute('aria-label') : null;
+      m.ed.destroy(); m.box.remove();
+      return out;
+    })()`);
+    assert.equal(r.defaultAria, 'Rectangle', 'English by default');
+    assert.match(r.defaultTitle, /^Rectangle \(R\)$/, 'the English title with its shortcut');
+    assert.equal(r.mapAria, 'Rechteck', 'a string map translates the aria-label');
+    assert.match(r.mapTitle, /^Rechteck \(R\)$/, 'and the title');
+    assert.ok(r.mapFallback, 'a string not in the map stays English (Diamond)');
+    assert.equal(r.fnAria, 'FN-Rect', 'a translator function translates too');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the presentation pen with a stylus: touches ignored after it, the cap inside a coalesced batch, pointercancel, slides', { skip }, async () => {
   const page = await browser.newPage();
   try {
