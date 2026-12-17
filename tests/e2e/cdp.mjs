@@ -131,6 +131,24 @@ async function openPage(browser, { initScript, offline = false, width = 1280, he
   if (offline) await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   if (initScript) await send('Page.addScriptToEvaluateOnNewDocument', { source: initScript });
 
+  // A navigation command (Page.navigate / Page.reload) can briefly return "Not attached to an active page" when it
+  // lands while the renderer is swapping its page — e.g. navigating to or from a non-HTML document (an image/SVG),
+  // or right after another navigation committed. That is a transient state, not a crash: retry it for up to ~2 s.
+  // A real detach or renderer crash never recovers, so the command still fails and the test still reports it.
+  async function navCmd(method, params = {}) {
+    const t0 = Date.now();
+    for (;;) {
+      try { return await send(method, params); }
+      catch (e) {
+        if (/Not attached to an active page/.test(e.message) && Date.now() - t0 < 2000) {
+          await new Promise((r) => setTimeout(r, 50));
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
   const page = {
     errors,
     requests,
@@ -155,11 +173,11 @@ async function openPage(browser, { initScript, offline = false, width = 1280, he
       }
     },
     async goto(url) {
-      await send('Page.navigate', { url });
+      await navCmd('Page.navigate', { url });
       await page.waitFor('document.readyState === "complete"');
     },
     async reload() {
-      await send('Page.reload', {});
+      await navCmd('Page.reload', {});
       await new Promise((r) => setTimeout(r, 300));
       await page.waitFor('document.readyState === "complete"');
     },

@@ -222,6 +222,31 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31: retry the transient "Not attached to an active page" on e2e navigation commands
+- **Phase / issue:** P31 (PR #60 CI, recurred after the reload-only fix)
+- **What:** The crash-recovery e2e flake came back after de-flaking its reload, so the failing CDP command was a
+  navigation, not the reload. `Page.navigate` / `Page.reload` can briefly return "Not attached to an active page"
+  when they land while the renderer is swapping its page — e.g. navigating to or from the non-HTML `icon.svg`
+  document the test visits, or right after another navigation committed. Added a bounded retry (`navCmd`, ~2 s) of
+  exactly that transient error to the harness's `goto`/`reload` in `tests/e2e/cdp.mjs`. A real detach or renderer
+  crash never recovers, so the command still fails and the test still reports it — the retry only rides out the
+  swap window, it does not mask crashes.
+- **Why:** P31's cache-first service worker serves navigations instantly from the installed generation, so the
+  test's navigations (site → icon.svg → site, then reload) commit much faster and land closer together, widening
+  the chance that a navigation command hits the brief page-swap window — a CI-contention-only race. The app's
+  crash-recovery behaviour and the SW generation invariants are unchanged.
+- **Rejected:** Making `page.eval` retry too (Runtime.evaluate returns a different error class, and retrying could
+  mask real page exceptions; the failing command is a Page-domain navigation); avoiding the SVG page (the retry is
+  general and keeps the test's intent — simulating a crash by setting the mark from another same-origin page);
+  bumping a timeout (the command is rejected, not slow).
+- **Files:** tests/e2e/cdp.mjs
+- **Commits:** this one (with the earlier reload-determinism commit 221ad41, which stays as a genuine improvement).
+- **Tested:** `node /tmp scratch repro` (site→icon.svg→site→reload ×40, under 4× CPU load) 0 failures; the
+  crash-recovery, offline and portable e2e tests pass; full `npm run test:e2e` 55 (under load too); `npm test` 107;
+  Semgrep clean; records/guard/hooks and the portable build pass. (Still could not reproduce the raw flake locally
+  — consistent with a CI-contention-only navigation race; the retry removes it rather than masking it.)
+- **Pending:** owner re-runs PR #60 CI; the deferred per-editor picture reference-counting follow-up still stands.
+
 ## 2026-12-17 — P31: de-flake the crash-recovery e2e test (CI-only "Not attached to an active page")
 - **Phase / issue:** P31 (PR #60 CI failure, run 50074945926)
 - **What:** The crash-recovery e2e ("a drawing that stopped the page … is not opened again") ended with
