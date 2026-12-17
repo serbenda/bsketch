@@ -410,6 +410,46 @@ test('a big-picture decode cannot push the cache over the ceiling when it is alr
   }
 });
 
+test('an aged, still-decoding big picture is not evicted, so later pictures can\'t push the total over the ceiling', async () => {
+  const started = [];
+  const pend = []; // the decodes' resolvers, so the test controls when they finish
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); } // settles only when told
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const paint = (sc) => paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
+  try {
+    // A 256 MP picture (over 50 MP → the big path; within the 268 M ceiling) starts decoding and stays in flight.
+    const big = pngOf(16000, 16000); // 256 MP
+    paint(scene([big]));
+    assert.deepEqual(started, [big], 'the big decode started');
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'its pixels are reserved');
+    assert.equal(pictureCache().big, true);
+    // Time passes well beyond RECENT_MS while the decode has not resolved.
+    clock += 10000;
+    // Several smaller pictures are requested. The aged big decode must NOT be evicted (it is still decoding in
+    // memory), so the budget is full and none of the smaller ones may start — the real in-flight total stays at
+    // ~256 M, never ~508 M.
+    const smalls = Array.from({ length: 3 }, (_, i) => pngOf(6000, 6000 + i)); // 36 MP each
+    paint(scene([big, ...smalls]));
+    assert.deepEqual(started, [big], 'the aged big decode is kept; no smaller decode starts on top of it');
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the big picture is still reserved, not dropped');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the reserved total never passes the ceiling');
+    // Let the decode finish so bigDecode clears, then forget the pictures (leave the module clean for the next test).
+    for (const r of pend) r();
+    await flush();
+    forgetPictures(scene([big, ...smalls]).files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'cleaned up');
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {
@@ -448,35 +488,77 @@ test('pictures: a size past the ceiling or the side limit is never decoded, on s
   }
 });
 
-test('service worker: the copy it keeps of a fetched file is written before the worker may stop', async () => {
+// Loads sw.js in a vm with a fake service-worker environment and returns its registered handlers plus the fake
+// cache so a test can drive fetch/install and inspect what was cached.
+async function loadSW({ cacheEntries = {}, fetchImpl } = {}) {
   const { readFileSync } = await import('node:fs');
   const vm = await import('node:vm');
   const handlers = {};
-  let release;
-  const put = new Promise((r) => { release = r; });
+  const store = new Map(Object.entries(cacheEntries)); // key (string) → response
   const puts = [];
-  const cache = { put: (key, res) => { puts.push(key); return put; }, match: async () => null, addAll: async () => {} };
+  const asKey = (k) => (typeof k === 'string' ? k : k.url);
+  const cache = {
+    put: async (key, res) => { const k = asKey(key); puts.push(k); store.set(k, res); },
+    match: async (key) => store.get(asKey(key)) ?? null,
+    addAll: async (urls) => { for (const u of urls) store.set(u, { ok: true, type: 'basic', generation: 'new', clone() { return this; } }); },
+  };
   const self = {
     addEventListener: (type, fn) => { handlers[type] = fn; },
     location: { origin: 'https://example.test' },
     registration: { scope: 'https://example.test/' },
+    skipWaiting: () => {}, clients: { claim: () => {} },
   };
-  const ctx = vm.createContext({ self, caches: { open: async () => cache }, fetch: async () => ({ ok: true, type: 'basic', clone() { return this; } }), URL, setTimeout, clearTimeout, Promise, AbortController });
+  const ctx = vm.createContext({ self, caches: { open: async () => cache, keys: async () => [], delete: async () => {} }, fetch: fetchImpl || (async () => ({ ok: true, type: 'basic', generation: 'network', clone() { return this; } })), URL, setTimeout, clearTimeout, Promise, AbortController });
   vm.runInContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), ctx);
-  const waits = [];
-  let answer;
-  handlers.fetch({
-    request: { method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' },
-    respondWith: (p) => { answer = p; },
-    waitUntil: (p) => { waits.push(p); },
+  const fetchReq = (request) => {
+    let answer; const waits = [];
+    handlers.fetch({ request, respondWith: (p) => { answer = p; }, waitUntil: (p) => { waits.push(p); } });
+    return { answer, waits };
+  };
+  return { handlers, cache, store, puts, fetchReq };
+}
+
+test('service worker: the versioned cache is immutable — fetch never writes it (no cross-release mixing)', async () => {
+  // A subresource already in the generation is served from cache, and the network is not used or written.
+  let networkHits = 0;
+  const sw = await loadSW({
+    cacheEntries: { 'https://example.test/js/app.js': { ok: true, type: 'basic', generation: 'old', clone() { return this; } } },
+    fetchImpl: async () => { networkHits += 1; return { ok: true, type: 'basic', generation: 'network', clone() { return this; } }; },
   });
-  await answer;
-  assert.equal(puts.length, 1, 'kept in the cache');
-  assert.equal(waits.length, 1, 'the write extends the worker\'s life');
-  let done = false;
-  waits[0].then(() => { done = true; });
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(done, false, 'not before the write ends');
-  release();
-  await waits[0];
+  const { answer, waits } = sw.fetchReq({ method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' });
+  const res = await answer;
+  assert.equal(res.generation, 'old', 'served from the installed generation');
+  assert.equal(networkHits, 0, 'cache-first: the network is not touched');
+  assert.equal(sw.puts.length, 0, 'the versioned cache is never written from fetch');
+  assert.equal(waits.length, 0, 'no background revalidation');
+});
+
+test('service worker: a new deploy with a partial revalidation failure does not mix generations', async () => {
+  // The live generation has old HTML + old modules. A navigation goes to the network (a new deploy's HTML); a
+  // module request still serves the old module from cache. Even if the network fails for some requests, the
+  // versioned cache keeps its one generation: no module is replaced, so the page and its modules never mix.
+  const old = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  const sw = await loadSW({
+    cacheEntries: {
+      'index.html': old('old-html'),
+      'https://example.test/js/app.js': old('old-module'),
+      'https://example.test/js/scene.js': old('old-module'),
+    },
+    fetchImpl: async (req) => {
+      const url = typeof req === 'string' ? req : req.url;
+      if (url.includes('scene.js')) throw new Error('network down for this one'); // a partial failure
+      if (url.endsWith('/') || url.includes('index.html')) return { ok: true, type: 'basic', generation: 'new-html', clone() { return this; } };
+      return { ok: true, type: 'basic', generation: 'new-module', clone() { return this; } };
+    },
+  });
+  // Navigation online: fresh HTML from the network, not written to the cache.
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'new-html', 'a navigation gets the deploy\'s fresh page');
+  // A module whose network fetch failed is still served from the cached generation (cache-first).
+  const mod = await sw.fetchReq({ method: 'GET', url: 'https://example.test/js/scene.js', mode: 'cors' }).answer;
+  assert.equal(mod.generation, 'old-module', 'the cached module is served despite the network failure');
+  // Nothing was written: the cache still holds exactly the old generation.
+  assert.equal(sw.puts.length, 0, 'fetch wrote nothing to the versioned cache');
+  assert.equal((await sw.cache.match('index.html')).generation, 'old-html', 'the cached page is unchanged');
+  assert.equal((await sw.cache.match('https://example.test/js/app.js')).generation, 'old-module', 'the cached module is unchanged');
 });

@@ -222,6 +222,33 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31 adversarial fixes: in-flight decode reservation and an immutable SW shell
+- **Phase / issue:** P31 (Codex adversarial pass)
+- **What:** Two of the four bugs the adversarial review found.
+  - [HIGH, engine] `js/render.js`: a picture is `settled: false` until its `decode()` resolves, and `trimPictures`
+    never evicts an unsettled one (it stays reserved). Before, `drop()` subtracted an in-flight decode's pixels
+    from `cachedPixels` while the image was still decoding in memory, so an aged, unpainted 256 MP big decode could
+    be trimmed to ~0 while `bigDecode` still held it and `admit()` would then start ~252 MP more — ~2× the ceiling.
+  - [MED, site] `sw.js`: the `VERSION` cache is now one immutable generation — filled only by install's
+    `addAll(SHELL)` and never written from `fetch`. Subresources are cache-first (no background re-put);
+    navigations are network-first and no longer write the fresh HTML into the cache. A partial/failed new-worker
+    install can no longer leave the active cache mixed across releases, and a client can't run new HTML with modules
+    that `fetch` quietly overwrote.
+- **Why:** The release work (P31) introduced stale-while-revalidate for the shell, which broke the generation's
+  atomicity; and the picture cache's eviction accounting didn't reserve in-flight decodes, so the memory ceiling
+  could be bypassed under pressure (crash risk on constrained tabs).
+- **Rejected:** Cancelling in-flight decodes on trim (keeping them reserved is simpler and the image is being
+  decoded regardless); cache-first navigations (a live deploy must still be picked up — navigations stay
+  network-first); keeping any fetch-time cache write (that is exactly what mixes generations).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` — new "an aged, still-decoding big picture is not evicted…"
+  (ages an unresolved 256 MP decode, requests 3 × 36 MP, asserts the reserved total never exceeds the ceiling and
+  the big decode is not dropped), and two new SW tests ("the versioned cache is immutable — fetch never writes it",
+  "a new deploy with a partial revalidation failure does not mix generations"); the offline e2e still passes;
+  `npm test` 99.
+- **Pending:** the two site save/focus bugs (next entry).
+
 ## 2026-12-17 — Plan P31: release-readiness fixes (usability, a11y, responsive, performance)
 - **Phase / issue:** P31
 - **What:** Added `docs/phases/P31-release-readiness.md` and the ROADMAP row for it. Plans the quick wins of the

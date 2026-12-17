@@ -44,14 +44,16 @@ function fetchWithTimeout(req, ms) {
   return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
-// A good response worth keeping in the versioned cache (basic = same-origin; opaque/cross-origin are not kept).
-const keepable = (res) => !!res && res.ok && res.type === 'basic';
-
-// For a local-first offline app the cached shell must open at once, not wait on the network. So:
-//   - navigations (the site's page) are network-first, to pick up a new deploy, with the cached page as fallback;
-//   - everything else (the versioned shell: modules, CSS, font, icon) is cache-first and revalidated in the
-//     background (stale-while-revalidate), so a slow or captive link never delays the modules the page needs.
-// Cache writes run under waitUntil so the worker is not stopped mid-write.
+// The VERSION cache is one immutable generation of the shell: it is filled only by install's `addAll(SHELL)` and
+// is never written from `fetch`. That keeps a release's page and its modules consistent — the fetch handler can't
+// overwrite one module from a newer deploy while the rest stay old, and a partial/failed new-worker install leaves
+// the live generation untouched. A new release ships a new SW with a new VERSION whose install fills a new cache,
+// then activate switches over and deletes the old one.
+//   - navigations (the site's page): network-first, so a live deploy is picked up; offline, the cached page of the
+//     installed generation is served (matching that generation's cached modules). Not written here.
+//   - everything else (modules, CSS, font, icon): cache-first from the generation, so the local-first app opens at
+//     once without waiting on the network. A request that is not part of the shell goes to the network and is not
+//     added to the versioned cache.
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
@@ -65,9 +67,7 @@ self.addEventListener('fetch', (ev) => {
     const cache = await caches.open(VERSION);
     if (isSite) {
       try {
-        const res = await fetchWithTimeout(req, 5000);
-        if (keepable(res)) ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-        return res;
+        return await fetchWithTimeout(req, 5000);
       } catch (e) {
         const hit = await cache.match(key, { ignoreSearch: true });
         if (hit) return hit;
@@ -75,13 +75,7 @@ self.addEventListener('fetch', (ev) => {
       }
     }
     const hit = await cache.match(key, { ignoreSearch: true });
-    if (hit) {
-      // Revalidate for next time, but don't make this request wait on it.
-      ev.waitUntil(fetchWithTimeout(req, 5000).then((res) => (keepable(res) ? cache.put(key, res.clone()) : null)).catch(() => {}));
-      return hit;
-    }
-    const res = await fetchWithTimeout(req, 5000);
-    if (keepable(res)) ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-    return res;
+    if (hit) return hit;
+    return fetchWithTimeout(req, 5000);
   })());
 });

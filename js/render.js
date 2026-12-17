@@ -74,7 +74,11 @@ function trimPictures(px) {
   const old = now() - RECENT_MS;
   for (const [data, p] of pictures) {
     if (cachedPixels + px <= PICTURE_CACHE_PIXELS && pictures.size < PICTURE_CACHE_COUNT) break;
-    if (p.used > old) break; // the rest were used even more recently
+    // A decode still in flight is reserved: dropping it would subtract its pixels from the budget while the image
+    // is still being decoded in memory, so admit() would let another decode start on top of it and blow past the
+    // ceiling. Skip it (it stays counted) and look further down the list.
+    if (!p.settled) continue;
+    if (p.used > old) break; // this and all newer were used recently
     drop(data);
   }
 }
@@ -106,9 +110,9 @@ function picture(data) {
     return p;
   }
   const size = imageSize(data);
-  // No size, or one no decode may take: a grey box, never decoded.
+  // No size, or one no decode may take: a grey box, never decoded (nothing in flight, so it is settled).
   if (!decodable(size)) {
-    p = { img: null, ready: false, failed: true, done: Promise.resolve(), px: 0, used: now() };
+    p = { img: null, ready: false, failed: true, settled: true, done: Promise.resolve(), px: 0, used: now() };
     pictures.set(data, p);
     return p;
   }
@@ -119,13 +123,16 @@ function picture(data) {
     return notYet;
   }
   const img = new Image();
-  p = { img, ready: false, failed: false, px, used: now() };
+  // settled stays false until the decode resolves: while in flight the picture holds its pixels and must not be
+  // evicted (see trimPictures), so the reserved budget always reflects what is really being decoded.
+  p = { img, ready: false, failed: false, settled: false, px, used: now() };
   pictures.set(data, p);
   cachedPixels += px;
   img.src = data;
-  const done = img.decode().then(() => { p.ready = true; }, () => {
+  const done = img.decode().then(() => { p.ready = true; p.settled = true; }, () => {
     // One that can't be decoded holds no pixels.
     p.failed = true;
+    p.settled = true;
     if (pictures.get(data) === p) cachedPixels -= p.px;
     p.px = 0;
     img.src = '';
