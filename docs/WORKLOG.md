@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Toolbar roving tabindex; disabled undo/redo; presentation and control contrast
+- **Phase / issue:** P31
+- **What:** (engine) The tools toolbar is now a single tab stop with roving `tabindex` and Left/Right/Home/End
+  navigation; the selected tool is the tab stop. Undo/redo buttons disable (`disabled` + `aria-disabled`) at the
+  ends of history, synced in `syncPanel`. The presentation bar keeps its controls fully opaque and fades only a
+  translucent background panel (solid on hover/focus) so the icons meet ≥3:1 at rest instead of ~2.2:1. A new
+  `--sk-control-border` token (≥3:1) is used by the search box and the frame name/notes fields; a disabled
+  `.sk-btn` is dimmed with no hover feedback.
+- **Why:** The `role="toolbar"` had thirteen tab stops with no arrow-key roving; undo/redo always looked enabled
+  even when they did nothing; the presentation controls sat at opacity 0.35 (icons ~2.2:1, under WCAG 2.2's 3:1
+  for controls), faded until focus landed inside; input borders at `--sk-border` were ~1.3:1.
+- **Rejected:** Keeping the controls focusable when disabled with only `aria-disabled` (undo/redo are safe to drop
+  from the tab order); fading the whole present bar at a higher opacity (fading only the panel keeps the icons at
+  full contrast, which the audit asks for).
+- **Files:** js/editor.js, css/sketch.css
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "toolbar roving tabindex, and undo/redo disable…" (one tab stop, arrows
+  move focus and the tab stop, Home/End, undo/redo disabled state) and the existing "everything with the keyboard"
+  (Enter on a focused toolbar button still presses it); `npm test` 97. Contrast checked visually at close.
+- **Pending:** the rest of P31; these are engine changes Snowlog re-copies (editor.js, sketch.css).
+
 ## 2026-12-17 — Engine i18n seam: createEditor's `t` accepts a function or a string map
 - **Phase / issue:** P31
 - **What:** `createEditor`'s `t` option now accepts either a translator function `(english) => translated` or a

@@ -16,6 +16,8 @@
   --sk-text: #1b1b1f;
   --sk-muted: #6b6e76;
   --sk-border: #e3e4e8;
+  /* A control border perceivable on its own (≥3:1 on the UI background); --sk-border stays for faint dividers. */
+  --sk-control-border: #8b8d94;
   --sk-accent: #3451b2;
   --sk-active: rgba(52, 81, 178, 0.12);
   --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -36,6 +38,7 @@
     --sk-text: #ececf1;
     --sk-muted: #a1a1aa;
     --sk-border: #34343c;
+    --sk-control-border: #86868f;
     --sk-accent: #9db2ff;
     --sk-active: rgba(157, 178, 255, 0.18);
     --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
@@ -47,6 +50,7 @@
   --sk-text: #ececf1;
   --sk-muted: #a1a1aa;
   --sk-border: #34343c;
+  --sk-control-border: #86868f;
   --sk-accent: #9db2ff;
   --sk-active: rgba(157, 178, 255, 0.18);
   --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
@@ -113,6 +117,16 @@
 
 .sk-btn:hover {
   background: var(--sk-active);
+}
+
+/* Disabled (undo/redo at the ends of history): clearly not available, and no hover feedback. */
+.sk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sk-btn:disabled:hover {
+  background: transparent;
 }
 
 .sk-btn[aria-pressed="true"] {
@@ -454,7 +468,7 @@
   width: 12rem;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--sk-border);
+  border: 1px solid var(--sk-control-border);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -500,13 +514,15 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  opacity: 0.35;
-  transition: opacity 0.2s;
+  /* The controls stay fully opaque (so their icons meet contrast at rest); only the panel behind them is subtle,
+     turning solid on hover/focus. Before, the whole bar sat at opacity 0.35 and its icons fell under 3:1. */
+  background: color-mix(in srgb, var(--sk-ui) 55%, transparent);
+  transition: background 0.2s;
 }
 
 .sk-present:hover,
 .sk-present:focus-within {
-  opacity: 1;
+  background: var(--sk-ui);
 }
 
 .sk-slidecount {
@@ -530,7 +546,7 @@
   box-sizing: border-box;
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--sk-border);
+  border: 1px solid var(--sk-control-border);
   border-radius: 6px;
   background: transparent;
   color: inherit;

@@ -1720,6 +1720,47 @@ test('an editor that is destroyed leaves no listener on the document', { skip },
   }
 });
 
+// P31: the tools toolbar is one tab stop with arrow-key roving, and the undo/redo buttons disable at the ends of
+// history.
+test('toolbar roving tabindex, and undo/redo disable at the ends of history', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // Exactly one toolbar button is in the tab order; the rest are reached with the arrow keys.
+    const tabstops = () => page.eval('[...document.querySelectorAll(".sk-toolbar button")].filter((b) => b.tabIndex === 0).length');
+    assert.equal(await tabstops(), 1, 'one tab stop');
+    const order = await page.eval('[...document.querySelectorAll(".sk-toolbar button")].map((b) => b.getAttribute("aria-label"))');
+    // Focus the current tab stop and move right: focus and the single tab stop follow.
+    await page.eval('document.querySelector(".sk-toolbar button[tabindex=\\"0\\"]").focus()');
+    const start = await page.eval('document.activeElement.getAttribute("aria-label")');
+    await page.press('ArrowRight');
+    const afterRight = await page.eval('document.activeElement.getAttribute("aria-label")');
+    assert.equal(afterRight, order[(order.indexOf(start) + 1) % order.length], 'Right moves to the next tool');
+    assert.equal(await tabstops(), 1, 'still one tab stop after moving');
+    assert.equal(await page.eval('document.activeElement.tabIndex'), 0, 'the focused tool is the tab stop');
+    await page.press('Home');
+    assert.equal(await page.eval('document.activeElement.getAttribute("aria-label")'), order[0], 'Home goes to the first');
+    await page.press('End');
+    assert.equal(await page.eval('document.activeElement.getAttribute("aria-label")'), order[order.length - 1], 'End goes to the last');
+
+    // Undo/redo disabled state tracks history depth.
+    const state = () => page.eval('(() => { const b = (l) => document.querySelector(`.sk-bottom button[aria-label="${l}"]`); return { undo: b("Undo").disabled, redo: b("Redo").disabled }; })()');
+    assert.deepEqual(await state(), { undo: true, redo: true }, 'nothing to undo or redo at the start');
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-40, -40), at(40, 40));
+    assert.deepEqual(await state(), { undo: false, redo: true }, 'a drawn shape can be undone');
+    await page.press('z', { ctrl: true });
+    assert.deepEqual(await state(), { undo: true, redo: false }, 'undone: nothing left to undo, something to redo');
+    await page.press('y', { ctrl: true });
+    assert.deepEqual(await state(), { undo: false, redo: true }, 'redone');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 // P31: the engine i18n seam. An embedder (Snowlog) can pass createEditor a translator function or a string map to
 // localise the editor's UI strings; with nothing passed the UI stays English.
 test('the editor i18n seam: a translator function or a string map, English by default', { skip }, async () => {

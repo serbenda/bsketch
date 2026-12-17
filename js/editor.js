@@ -293,6 +293,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       btn('trash', 'Delete (Del)', () => removeSelected())));
   const unlockBtn = btn('unlock', 'Unlock all', () => unlockAll());
   const zoomLabel = ui('button', { class: 'sk-zoomlabel', type: 'button', title: 'Reset to 100%', 'aria-label': 'Reset to 100%', onclick: () => zoomAt(1 / view.zoom) }, '100%');
+  const undoBtn = btn('undo', 'Undo (Ctrl+Z)', () => doUndo());
+  const redoBtn = btn('redo', 'Redo (Ctrl+Y)', () => doRedo());
   const bottom = ui('div', { class: 'sk-bottom' },
     ui('div', { class: 'sk-group' },
       btn('minus', 'Zoom out', () => zoomAt(1 / 1.2)),
@@ -301,9 +303,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       btn('fit', 'Fit the whole drawing', () => zoomToFit()),
       btn('present', 'Present (Shift+P)', () => startPresenting())),
     ui('div', { class: 'sk-group' },
-      btn('undo', 'Undo (Ctrl+Z)', () => doUndo()),
-      btn('redo', 'Redo (Ctrl+Y)', () => doRedo()),
+      undoBtn,
+      redoBtn,
       unlockBtn));
+  // Undo/redo are disabled at the ends of history, so they don't look available when they do nothing.
+  function syncHistoryButtons() {
+    for (const [b, on] of [[undoBtn, steps.canUndo], [redoBtn, steps.canRedo]]) {
+      b.disabled = !on;
+      b.setAttribute('aria-disabled', String(!on));
+    }
+  }
   // The library: pieces kept to use again (only when the page gives the editor a place to keep them).
   const libList = ui('ul', { class: 'sk-liblist', 'aria-label': 'Library items' });
   const libEmpty = ui('p', { class: 'sk-libempty' }, 'Select something and press "Add" to keep it here.');
@@ -649,11 +658,35 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   // --- Tools and style ---
+  // Roving tabindex: the toolbar is one tab stop (ARIA toolbar pattern); Left/Right/Home/End move between the
+  // buttons, so a keyboard user reaches them with one Tab instead of thirteen.
+  const toolbarButtons = () => [...toolbar.querySelectorAll('button')];
+  function setTabstop(target) {
+    for (const b of toolbarButtons()) b.tabIndex = b === target ? 0 : -1;
+  }
+  toolbar.addEventListener('keydown', (ev) => {
+    const btns = toolbarButtons();
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    let j = null;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') j = (i + 1) % btns.length;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') j = (i - 1 + btns.length) % btns.length;
+    else if (ev.key === 'Home') j = 0;
+    else if (ev.key === 'End') j = btns.length - 1;
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation(); // don't let the editor's own arrow-key handling run too
+    setTabstop(btns[j]);
+    btns[j].focus();
+  });
+
   function setTool(t) {
     finishText();
     tool = t;
     if (t !== 'select') selected.clear();
     for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === t));
+    // The selected tool becomes the toolbar's single tab stop.
+    if (toolButtons.has(t)) setTabstop(toolButtons.get(t));
     canvas.style.cursor = t === 'hand' ? 'grab' : t === 'select' ? 'default' : 'crosshair';
     redraw();
     syncPanel();
@@ -757,6 +790,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     distV.hidden = n < 3;
     groupBtn.hidden = n < 2;
     ungroupBtn.hidden = !s.some((e) => e.group);
+    syncHistoryButtons();
   }
 
   // Frames go behind everything (what is drawn inside them stays on top).
