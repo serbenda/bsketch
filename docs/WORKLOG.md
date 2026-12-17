@@ -16,6 +16,25 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Recoverable presentation-ink Clear, pen cap, and a library-delete confirm
+- **Phase / issue:** P31
+- **What:** (engine) Clearing a slide's pen ink (C / button) now stashes it per slide, so pressing C again while
+  the slide is empty brings it back; drawing new ink drops the previous stash. At the 20,000-point cap the pen
+  button disables (`disabled` + `aria-disabled`) and the status announces the slide is full, re-enabling when the
+  slide is cleared or changed. Removing a library item now asks via `confirm` first (guarded for embedders without
+  it). New strings in all eight languages.
+- **Why:** A stray C or button tap wiped a slide's ink with no way back, and the pen silently stopped at the cap;
+  the library's small ✕ removed a saved piece for good on one click, unlike deleting a drawing, which confirms.
+- **Rejected:** An undo *toast* for the library (the engine has no actionable toast; a confirm matches the
+  existing destructive-delete pattern and is reversible); disabling the pen *key* at the cap too (the key still
+  selects the tool; the cap check and announce cover the rest).
+- **Files:** js/editor.js, js/i18n.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "presentation ink: Clear is recoverable…" (C clears, C restores, cap
+  disables the pen and says "full", clearing re-enables) and "removing a library item asks for confirmation"
+  (declining keeps it, accepting removes it); the existing stylus pen test still passes; `npm test` 97.
+- **Pending:** the rest of P31; engine changes Snowlog re-copies (editor.js).
+
 ## 2026-12-17 — Toolbar roving tabindex; disabled undo/redo; presentation and control contrast
 - **Phase / issue:** P31
 - **What:** (engine) The tools toolbar is now a single tab stop with roving `tabindex` and Left/Right/Home/End

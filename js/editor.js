@@ -1066,6 +1066,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     await saveLibrary();
   }
   async function removeFromLibrary(id) {
+    // Confirm first: one click on the small ✕ used to remove a saved piece for good, unlike deleting a drawing,
+    // which asks. (globalThis.confirm is missing in some embedders/tests: then remove as before.)
+    const ask = globalThis.confirm;
+    if (typeof ask === 'function' && !ask(tr('Remove this item from the library? It can\'t be undone.'))) return;
     libItems = libItems.filter((it) => it.id !== id);
     renderLibrary();
     await saveLibrary();
@@ -1199,6 +1203,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     slideCount.textContent = `${presenting.at + 1} / ${n}`;
     const slide = presenting.slides[presenting.at];
     notesView.textContent = slide?.notes || tr('No notes for this slide.');
+    capped = false;
+    syncPenCap(); // the new slide may be full or have room
     // Wait for the full-screen resize before fitting.
     requestAnimationFrame(() => {
       if (!presenting) return;
@@ -1231,6 +1237,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     } catch { /* full screen refused: present in the window */ }
     ink.clear();
     inkCount.clear();
+    clearedInk.clear();
+    capped = false;
     setPresentTool('laser');
     status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
@@ -1243,7 +1251,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     laser = [];
     ink.clear();
     inkCount.clear();
+    clearedInk.clear();
+    capped = false;
     inkStroke = null;
+    syncPenCap(); // not presenting any more: the pen button is usable again next time
     clearInterval(timerTick);
     notesView.hidden = true;
     root.classList.remove('sk-presenting');
@@ -1336,9 +1347,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const MAX_INK_POINTS = 20000; // per slide
   const ink = new Map(); // slide index → [{ id, width, points: [{ x, y }] }]
   const inkCount = new Map(); // slide index → how many points it has, kept as they come
+  const clearedInk = new Map(); // slide index → the strokes a Clear took away, so one more C brings them back
   let inkTool = 'laser';
   let inkStroke = null;
   let penSeen = false; // once a stylus draws, touches are the hand resting on the screen
+  let capped = false; // the last inkDown was refused because the slide is at the point cap
   function setPresentTool(t) {
     inkTool = t;
     laserBtn.setAttribute('aria-pressed', String(t === 'laser'));
@@ -1348,9 +1361,23 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (!presenting) return;
     canvas.style.cursor = t === 'pen' ? 'crosshair' : 'none';
     status.textContent = t === 'pen' ? tr('Pen: draw on the slide. C clears it.') : tr('Laser pointer.');
+    syncPenCap();
     redraw();
   }
   const inkPoints = () => inkCount.get(presenting.at) || 0;
+  const atCap = () => !!presenting && inkPoints() >= MAX_INK_POINTS;
+  // At the cap the pen can't add more: it is disabled and says so, until the slide is cleared.
+  function syncPenCap() {
+    const full = atCap();
+    penBtn.disabled = full;
+    penBtn.setAttribute('aria-disabled', String(full));
+  }
+  function announceCap() {
+    if (capped) return;
+    capped = true;
+    status.textContent = tr('This slide is full. Clear it (C) to keep drawing.');
+    syncPenCap();
+  }
   function addInkPoint(e) {
     inkStroke.points.push(toWorld(e.clientX, e.clientY));
     inkCount.set(presenting.at, inkPoints() + 1);
@@ -1359,7 +1386,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (ev.button > 0) return;
     if (ev.pointerType === 'pen') penSeen = true;
     else if (ev.pointerType === 'touch' && penSeen) return;
-    if (inkPoints() >= MAX_INK_POINTS) return;
+    if (inkPoints() >= MAX_INK_POINTS) { announceCap(); return; }
+    // A new stroke supersedes anything a Clear stashed on this slide: it can no longer be brought back.
+    clearedInk.delete(presenting.at);
     canvas.setPointerCapture?.(ev.pointerId);
     inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [] };
     addInkPoint(ev);
@@ -1372,7 +1401,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     // A stylus sends many more points than there are frames: all of them, for a smooth line.
     const events = ev.getCoalescedEvents?.() || [];
     for (const e of events.length ? events : [ev]) {
-      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; break; }
+      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; announceCap(); break; }
       addInkPoint(e);
     }
     redraw();
@@ -1380,11 +1409,27 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function inkUp(ev) {
     if (inkStroke?.id === ev.pointerId) inkStroke = null;
   }
+  // Clear is recoverable: the first C takes the slide's ink away (and stashes it); the next C, while the slide is
+  // still empty, brings it back. Drawing again drops the stash.
   function clearInk() {
     if (!presenting) return;
-    ink.delete(presenting.at);
-    inkCount.delete(presenting.at);
-    inkStroke = null;
+    const at = presenting.at;
+    const strokes = ink.get(at);
+    if (strokes && strokes.length) {
+      clearedInk.set(at, { strokes, count: inkCount.get(at) || 0 });
+      ink.delete(at);
+      inkCount.delete(at);
+      inkStroke = null;
+      capped = false;
+      status.textContent = tr('Drawing cleared. Press C again to bring it back.');
+    } else if (clearedInk.has(at)) {
+      const stash = clearedInk.get(at);
+      clearedInk.delete(at);
+      ink.set(at, stash.strokes);
+      inkCount.set(at, stash.count);
+      status.textContent = tr('Drawing brought back.');
+    }
+    syncPenCap();
     redraw();
   }
   function paintInk() {

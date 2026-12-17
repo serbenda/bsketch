@@ -1808,6 +1808,84 @@ test('the editor i18n seam: a translator function or a string map, English by de
   }
 });
 
+// P31: removing a library item asks first (it used to vanish on one click of the small ✕).
+test('removing a library item asks for confirmation', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-60, -40), at(60, 40)); // a shape, left selected
+    await page.press('L', { shift: true });
+    await page.waitFor('!document.querySelector(".sk-library").hidden');
+    await page.click('.sk-library .sk-textbtn'); // Add
+    await page.waitFor('document.querySelectorAll(".sk-libitem").length === 1');
+    // Declining the confirm keeps the item.
+    await page.eval('window.confirm = () => false');
+    await page.click('.sk-libdel');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await page.eval('document.querySelectorAll(".sk-libitem").length'), 1, 'still there after declining');
+    // Accepting removes it.
+    await page.eval('window.confirm = () => true');
+    await page.click('.sk-libdel');
+    await page.waitFor('document.querySelectorAll(".sk-libitem").length === 0');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: Clear on a presentation slide is recoverable (one more C brings the ink back), and the pen disables and
+// announces at the 20,000-point cap.
+test('presentation ink: Clear is recoverable, and the pen disables at the cap', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const atDraw = await screen(page);
+    // A shape, so the slide has bounds to fit.
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(atDraw(-200, -120), atDraw(200, 120));
+    await page.press('Escape');
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    await page.press('p'); // the pen
+    const at = await screen(page); // the canvas may have resized entering presentation
+    const red = async (x, y) => {
+      const [r, g, b] = await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.querySelector('.sk-canvas'); const r = c.getBoundingClientRect(); const k = c.width / r.width; const p = c.getContext('2d').getImageData(Math.round((r.width/2 + ${x}) * k), Math.round((r.height/2 + ${y}) * k), 1, 1).data; done([p[0], p[1], p[2]]); })))`);
+      return r > 180 && g < 110 && b < 110;
+    };
+    await page.drag(at(-150, 0), at(150, 0)); // a pen stroke across the middle
+    assert.ok(await red(0, 0), 'the pen draws');
+    await page.press('c');
+    assert.ok(!(await red(0, 0)), 'C clears the slide');
+    await page.press('c');
+    assert.ok(await red(0, 0), 'C again brings the drawing back');
+
+    // The cap: a coalesced batch of 20,000 points fills the slide; the pen button disables and says so.
+    await page.eval(`(() => { document.querySelector('.sk-canvas').addEventListener('pointerdown', (e) => { window.__pid = e.pointerId; }, true); return true; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at(-150, -60).x, y: at(-150, -60).y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at(-150, -60).x, y: at(-150, -60).y, button: 'left', buttons: 1, clickCount: 1 });
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const batch = [];
+      for (let i = 0; i < 20010; i++) batch.push(new PointerEvent('pointermove', { pointerId: window.__pid, clientX: ${at(-150, -60).x} + i / 200, clientY: ${at(-150, -60).y}, buttons: 1 }));
+      c.dispatchEvent(new PointerEvent('pointermove', { pointerId: window.__pid, clientX: ${at(150, -60).x}, clientY: ${at(-150, -60).y}, buttons: 1, bubbles: true, coalescedEvents: batch }));
+      return true;
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at(150, -60).x, y: at(-150, -60).y, button: 'left', buttons: 0, clickCount: 1 });
+    assert.equal(await page.eval(`document.querySelector('.sk-present button[aria-label="Pen: draw on the slide"]').disabled`), true, 'the pen disables at the cap');
+    assert.match(await page.eval('document.querySelector(".sk-editor .sk-sr[aria-live]").textContent'), /full/i, 'and it says the slide is full');
+    await page.press('c'); // clear frees room
+    assert.equal(await page.eval(`document.querySelector('.sk-present button[aria-label="Pen: draw on the slide"]').disabled`), false, 'clearing re-enables the pen');
+    await page.press('Escape');
+    assert.deepEqual(page.errors.filter((e) => !e.includes('willReadFrequently')), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the presentation pen with a stylus: touches ignored after it, the cap inside a coalesced batch, pointercancel, slides', { skip }, async () => {
   const page = await browser.newPage();
   try {
