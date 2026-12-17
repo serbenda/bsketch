@@ -65,8 +65,21 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 function drop(data) {
   const p = pictures.get(data);
   if (!p) return;
+  // A decode still in flight keeps consuming memory until it settles: don't release its reservation now (that
+  // would let admit() start more on top of it and pass the ceiling). Mark it for disposal; its settle handler
+  // releases the pixels and removes it once the decode has actually stopped.
+  if (!p.settled) { p.forgotten = true; return; }
   pictures.delete(data);
   cachedPixels -= p.px;
+}
+// Runs once a decode settles: if the picture was forgotten (editor destroyed) while in flight, release its pixels
+// and remove it now that it no longer consumes memory.
+function disposeIfForgotten(p, data) {
+  if (!p.forgotten) return;
+  if (pictures.get(data) === p) pictures.delete(data);
+  cachedPixels -= p.px;
+  p.px = 0;
+  if (p.img) p.img.src = '';
 }
 // Lets the least recently painted pictures go (not those painted in the last few seconds) until `px` more pixels
 // and one more picture fit in the budget.
@@ -129,13 +142,18 @@ function picture(data) {
   pictures.set(data, p);
   cachedPixels += px;
   img.src = data;
-  const done = img.decode().then(() => { p.ready = true; p.settled = true; }, () => {
+  const done = img.decode().then(() => {
+    p.ready = true;
+    p.settled = true;
+    disposeIfForgotten(p, data); // released and removed if the editor was destroyed mid-decode
+  }, () => {
     // One that can't be decoded holds no pixels.
     p.failed = true;
     p.settled = true;
     if (pictures.get(data) === p) cachedPixels -= p.px;
     p.px = 0;
     img.src = '';
+    if (p.forgotten && pictures.get(data) === p) pictures.delete(data);
   });
   if (big) holdBig(done);
   p.done = done.then(tell);
@@ -155,6 +173,8 @@ async function decodeOnce(data) {
   return null;
 }
 // Forgets the decoded pictures of a scene (an editor being destroyed); they are decoded again if painted later.
+// A picture still decoding keeps its pixel reservation until that decode settles (drop() defers it), so repeated
+// mount/destroy cycles can't release an in-flight decode's budget and let new ones pass the ceiling.
 export function forgetPictures(files) {
   for (const data of Object.values(files || {})) drop(data);
 }

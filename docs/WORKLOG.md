@@ -222,6 +222,34 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31 adversarial re-pass: teardown decode reservation and generation-locked navigations
+- **Phase / issue:** P31 (Codex adversarial re-pass on the two fix commits)
+- **What:** Closed the remaining hole in each earlier fix.
+  - [HIGH, engine — js/render.js] `forgetPictures()` → `drop()` now defers an **unsettled** picture: it marks it
+    `forgotten` and keeps its pixel reservation; a `disposeIfForgotten` in the decode's settle handler releases and
+    removes it only once the decode has actually stopped. Before, teardown released an in-flight decode's budget
+    while it kept consuming memory, so repeated mount/destroy cycles let new decodes start on top of it and pass the
+    ceiling.
+  - [HIGH, site — sw.js] Navigations are now cache-first too, served from the same installed generation as the
+    modules — so a page always runs HTML and modules of one release, never new HTML with old modules during a
+    rollout. `skipWaiting()` is dropped so a new worker waits until the old pages close before activating (a new
+    version is picked up one navigation later); `clients.claim()` stays (safe without skipWaiting). Offline still
+    serves the installed generation's cached page.
+- **Why:** The re-pass showed the engine teardown path still bypassed the ceiling, and network-first navigations
+  still returned a new deploy's HTML against the old cached modules.
+- **Rejected:** Cancelling the in-flight decode on teardown (keeping the reservation until it settles is simpler and
+  the decode is running regardless); network-first navigations (that is exactly what mixes generations — the
+  tradeoff of picking up a deploy one navigation later is accepted).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` 21 pass — new "forgetting a scene mid-decode keeps the in-flight
+  reservation until the decode settles" (forget an unresolved 256 MP decode, request 7×36 MP, total never exceeds
+  the ceiling, released after the decode settles); SW tests rewritten to require one generation (old worker ⇒ both
+  old cached; new worker ⇒ both new) plus an old-worker-during-deploy case, an install-does-not-skipWaiting check,
+  and an offline-navigation case. `npm test` 103; `npm run test:e2e` 54 (offline + portable still pass); Semgrep
+  clean; records/guard/hooks and the portable build pass.
+- **Pending:** one more Codex pass (the coordinator will run it).
+
 ## 2026-12-17 — P31 adversarial fixes: per-drawing save state and per-dialog focus opener
 - **Phase / issue:** P31 (Codex adversarial pass)
 - **What:** The other two adversarial bugs, both in `js/app.js`.

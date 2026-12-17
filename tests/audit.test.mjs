@@ -2,6 +2,7 @@
 // P30: the fixes from the Codex audit of 2026-12-07, one test (or more) each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
@@ -386,25 +387,32 @@ test('pictures: decodes start only within a hard ceiling, one over 50 MP at a ti
 
 test('a big-picture decode cannot push the cache over the ceiling when it is already near full', async () => {
   const started = [];
+  const pend = []; // resolvers, so the decodes can be settled for cleanup
   let clock = 0;
   const realNow = performance.now;
   Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
   globalThis.Image = class {
-    decode() { started.push(this.src); return new Promise(() => {}); } // never settles: the decodes stay "in flight"
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); } // settled by the test
   };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
   const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const files = {};
   try {
     // Seven recent 36-megapixel pictures fill the cache to 252 M pixels (just under the 268 M ceiling); then a 64
     // M-pixel picture (over 50 MP, the "big" path) would take the total to 316 M. It must be refused, not decoded.
     const normals = Array.from({ length: 7 }, (_, i) => pngOf(6000, 6000 + i));
     const bigPic = pngOf(8000, 8000); // 64 MP, !imageFits → the big path
-    paintScene(fakeCtx(), scene([...normals, bigPic]), { width: 1e6, height: 1e6 });
+    const sc = scene([...normals, bigPic]);
+    Object.assign(files, sc.files);
+    paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
     assert.equal(started.length, 7, 'the seven that fit start; the big one does not');
     assert.ok(!started.includes(bigPic), 'the big decode is refused while the cache is near the ceiling');
     assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the cache never passes the ceiling');
     assert.equal(pictureCache().big, false, 'no big decode is held');
-    forgetPictures(scene([...normals, bigPic]).files);
   } finally {
+    for (const r of pend) r();
+    await flush();
+    forgetPictures(files);
     Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
     delete globalThis.Image;
   }
@@ -450,6 +458,45 @@ test('an aged, still-decoding big picture is not evicted, so later pictures can\
   }
 });
 
+test('forgetting a scene mid-decode keeps the in-flight reservation until the decode settles (teardown path)', async () => {
+  const started = [];
+  const pend = [];
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); }
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const paint = (sc) => paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
+  try {
+    // A 256 MP big decode starts, then the editor is destroyed (forgetPictures) while it is still decoding.
+    const big = pngOf(16000, 16000); // 256 MP
+    const bigFiles = scene([big]).files;
+    paint(scene([big]));
+    assert.deepEqual(started, [big], 'the big decode started');
+    forgetPictures(bigFiles); // teardown mid-decode: its reservation must NOT be released yet
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the in-flight reservation is kept after forgetPictures');
+    clock += 10000;
+    // More pictures are requested (e.g. a new editor mounts). None may start on top of the still-decoding big one.
+    const smalls = Array.from({ length: 7 }, (_, i) => pngOf(6000, 6000 + i)); // 36 MP each
+    paint(scene(smalls));
+    assert.deepEqual(started, [big], 'no new decode starts over the forgotten-but-in-flight big one');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the real in-flight total never passes the ceiling');
+    // The decode finishes: now the forgotten picture is released and removed.
+    for (const r of pend) r();
+    await flush();
+    assert.equal(pictureCache().pixels, 0, 'released once the decode settled');
+    assert.equal(pictureCache().big, false);
+    forgetPictures(scene(smalls).files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'cleaned up');
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {
@@ -488,10 +535,11 @@ test('pictures: a size past the ceiling or the side limit is never decoded, on s
   }
 });
 
+const SW_SOURCE = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+
 // Loads sw.js in a vm with a fake service-worker environment and returns its registered handlers plus the fake
 // cache so a test can drive fetch/install and inspect what was cached.
 async function loadSW({ cacheEntries = {}, fetchImpl } = {}) {
-  const { readFileSync } = await import('node:fs');
   const vm = await import('node:vm');
   const handlers = {};
   const store = new Map(Object.entries(cacheEntries)); // key (string) → response
@@ -509,7 +557,7 @@ async function loadSW({ cacheEntries = {}, fetchImpl } = {}) {
     skipWaiting: () => {}, clients: { claim: () => {} },
   };
   const ctx = vm.createContext({ self, caches: { open: async () => cache, keys: async () => [], delete: async () => {} }, fetch: fetchImpl || (async () => ({ ok: true, type: 'basic', generation: 'network', clone() { return this; } })), URL, setTimeout, clearTimeout, Promise, AbortController });
-  vm.runInContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), ctx);
+  vm.runInContext(SW_SOURCE, ctx);
   const fetchReq = (request) => {
     let answer; const waits = [];
     handlers.fetch({ request, respondWith: (p) => { answer = p; }, waitUntil: (p) => { waits.push(p); } });
@@ -533,32 +581,60 @@ test('service worker: the versioned cache is immutable — fetch never writes it
   assert.equal(waits.length, 0, 'no background revalidation');
 });
 
-test('service worker: a new deploy with a partial revalidation failure does not mix generations', async () => {
-  // The live generation has old HTML + old modules. A navigation goes to the network (a new deploy's HTML); a
-  // module request still serves the old module from cache. Even if the network fails for some requests, the
-  // versioned cache keeps its one generation: no module is replaced, so the page and its modules never mix.
-  const old = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+test('service worker: install does not skipWaiting, so a new version does not take over a live page', async () => {
+  // skipWaiting would activate the new worker while old pages are open and switch their generation mid-page; the
+  // new worker must instead wait until the old pages close. install() still precaches the whole shell.
+  const sw = await loadSW();
+  const waits = [];
+  sw.handlers.install({ waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.ok(SW_SOURCE.includes('addAll'), 'install precaches the shell');
+  assert.ok(!/skipWaiting\s*\(/.test(SW_SOURCE), 'sw.js does not call skipWaiting()');
+});
+
+test('service worker: a page serves HTML and modules from one generation — the old worker during a deploy', async () => {
+  // The old worker still controls the page during a rollout: its generation has old HTML + old modules, while the
+  // network already serves the new deploy. Because navigations are cache-first too, the page and its modules both
+  // come from the old generation — never new HTML with old modules.
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  let networkHits = 0;
   const sw = await loadSW({
     cacheEntries: {
-      'index.html': old('old-html'),
-      'https://example.test/js/app.js': old('old-module'),
-      'https://example.test/js/scene.js': old('old-module'),
+      'index.html': res('old-html'),
+      'https://example.test/js/app.js': res('old-module'),
+      'https://example.test/js/scene.js': res('old-module'),
     },
-    fetchImpl: async (req) => {
-      const url = typeof req === 'string' ? req : req.url;
-      if (url.includes('scene.js')) throw new Error('network down for this one'); // a partial failure
-      if (url.endsWith('/') || url.includes('index.html')) return { ok: true, type: 'basic', generation: 'new-html', clone() { return this; } };
-      return { ok: true, type: 'basic', generation: 'new-module', clone() { return this; } };
-    },
+    fetchImpl: async () => { networkHits += 1; return res('new'); }, // the new deploy on the network
   });
-  // Navigation online: fresh HTML from the network, not written to the cache.
   const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/', mode: 'navigate' }).answer;
-  assert.equal(nav.generation, 'new-html', 'a navigation gets the deploy\'s fresh page');
-  // A module whose network fetch failed is still served from the cached generation (cache-first).
+  assert.equal(nav.generation, 'old-html', 'the navigation is served the cached (old) page, not the new deploy');
   const mod = await sw.fetchReq({ method: 'GET', url: 'https://example.test/js/scene.js', mode: 'cors' }).answer;
-  assert.equal(mod.generation, 'old-module', 'the cached module is served despite the network failure');
-  // Nothing was written: the cache still holds exactly the old generation.
+  assert.equal(mod.generation, 'old-module', 'and the module is the matching old one');
+  assert.equal(networkHits, 0, 'cache-first: the old worker never reaches the new deploy on the network');
   assert.equal(sw.puts.length, 0, 'fetch wrote nothing to the versioned cache');
-  assert.equal((await sw.cache.match('index.html')).generation, 'old-html', 'the cached page is unchanged');
-  assert.equal((await sw.cache.match('https://example.test/js/app.js')).generation, 'old-module', 'the cached module is unchanged');
+});
+
+test('service worker: the new worker serves HTML and modules both from the new generation', async () => {
+  // Once the new worker has activated, its VERSION cache (filled by install\'s addAll) holds the new page and new
+  // modules; every request it serves comes from that one generation.
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  const sw = await loadSW({
+    cacheEntries: {
+      'index.html': res('new-html'),
+      'https://example.test/js/app.js': res('new-module'),
+    },
+    fetchImpl: async () => { throw new Error('offline'); },
+  });
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'new-html', 'the new worker serves the new page');
+  const mod = await sw.fetchReq({ method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' }).answer;
+  assert.equal(mod.generation, 'new-module', 'and the matching new module');
+  assert.equal(sw.puts.length, 0);
+});
+
+test('service worker: offline, a navigation still serves the installed generation\'s cached page', async () => {
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  const sw = await loadSW({ cacheEntries: { 'index.html': res('cached') }, fetchImpl: async () => { throw new Error('offline'); } });
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/?again', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'cached', 'offline navigation served from cache');
 });

@@ -27,10 +27,15 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (ev) => {
-  ev.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // No skipWaiting: a new version waits until every page on the old one is gone, then takes over on the next
+  // navigation. This keeps a page on one generation for its whole life — the new worker never starts serving its
+  // (new) modules to a page that already loaded the old HTML.
+  ev.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
 });
 
 self.addEventListener('activate', (ev) => {
+  // Deletes older generations, then controls open-but-uncontrolled pages. Because there is no skipWaiting, this
+  // runs only once the old generation's pages have closed, so claim() can't switch a live page's generation.
   ev.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
@@ -45,15 +50,15 @@ function fetchWithTimeout(req, ms) {
 }
 
 // The VERSION cache is one immutable generation of the shell: it is filled only by install's `addAll(SHELL)` and
-// is never written from `fetch`. That keeps a release's page and its modules consistent — the fetch handler can't
-// overwrite one module from a newer deploy while the rest stay old, and a partial/failed new-worker install leaves
-// the live generation untouched. A new release ships a new SW with a new VERSION whose install fills a new cache,
-// then activate switches over and deletes the old one.
-//   - navigations (the site's page): network-first, so a live deploy is picked up; offline, the cached page of the
-//     installed generation is served (matching that generation's cached modules). Not written here.
-//   - everything else (modules, CSS, font, icon): cache-first from the generation, so the local-first app opens at
-//     once without waiting on the network. A request that is not part of the shell goes to the network and is not
-//     added to the versioned cache.
+// is never written from `fetch`. Every request a worker serves — the page AND its modules — comes from that one
+// generation, so a page always runs HTML and modules of the same release. The fetch handler can't overwrite a
+// module from a newer deploy, and a partial/failed new-worker install leaves the live generation untouched. A new
+// release ships a new SW with a new VERSION whose install fills a new cache; with no skipWaiting it waits until the
+// old pages close, then activates (deleting the old cache) and serves the new generation to the next navigation —
+// so a new version is picked up one navigation later, never mixed into a page already running the old one.
+//   - navigations (the site's page) AND subresources: cache-first from this worker's generation, so the page and
+//     its modules match and the local-first app opens at once offline or on a slow link.
+//   - anything not in the shell (or a navigation before install finished): the network, not written to the cache.
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
@@ -65,15 +70,6 @@ self.addEventListener('fetch', (ev) => {
   const key = isSite ? 'index.html' : req;
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    if (isSite) {
-      try {
-        return await fetchWithTimeout(req, 5000);
-      } catch (e) {
-        const hit = await cache.match(key, { ignoreSearch: true });
-        if (hit) return hit;
-        throw e;
-      }
-    }
     const hit = await cache.match(key, { ignoreSearch: true });
     if (hit) return hit;
     return fetchWithTimeout(req, 5000);
