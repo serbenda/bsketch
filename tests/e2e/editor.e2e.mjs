@@ -1426,11 +1426,18 @@ test('a drawing that stopped the page while being shown is not opened again on t
     assert.notEqual(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active'), before, 'a new drawing is open');
     assert.match(await page.eval('document.getElementById("status").textContent'), /could not be shown/);
     await page.waitFor('localStorage.getItem("sketch.showing") === null', 5000);
-    // An ordinary start leaves nothing behind, nor does reloading before the first paint.
-    await page.eval('location.reload()');
+    // An ordinary start leaves nothing behind: a reload does not spawn another drawing.
     await page.reload();
     await page.waitFor('!!document.querySelector(".sk-canvas") && !document.getElementById("canvas").inert');
-    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2);
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2, 'a reload adds no drawing');
+    // Reloading before the first paint is not a crash either: pagehide clears the "showing" mark on any reload, so
+    // a drawing marked as being shown, then reloaded, is not reopened as a crash. (Set the mark from this page, so
+    // this page's pagehide is the one that clears it — unlike the crash case above, set from another page.)
+    await page.eval('localStorage.setItem("sketch.showing", JSON.parse(localStorage.getItem("sketch.drawings")).active)');
+    await page.reload();
+    await page.waitFor('!!document.querySelector(".sk-canvas") && !document.getElementById("canvas").inert');
+    assert.equal(await page.eval('localStorage.getItem("sketch.showing")'), null, 'the reload cleared the showing mark (pagehide)');
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2, 'still no extra drawing');
     // (The picture page's favicon.ico isn't there: that 404 isn't bsketch's.)
     assert.deepEqual(page.errors.filter((e) => !/status of 404/.test(e)), []);
   } finally {

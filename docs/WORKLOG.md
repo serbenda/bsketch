@@ -222,6 +222,32 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31: de-flake the crash-recovery e2e test (CI-only "Not attached to an active page")
+- **Phase / issue:** P31 (PR #60 CI failure, run 50074945926)
+- **What:** The crash-recovery e2e ("a drawing that stopped the page … is not opened again") ended with
+  `page.eval('location.reload()')` immediately followed by a CDP `page.reload()`. The second (CDP) reload could
+  reach Chrome while the first (JS) reload was still tearing the page down, which returns "Not attached to an
+  active page". Replaced that racy double-reload with: one awaited `page.reload()` asserting no extra drawing is
+  added, then a deterministic check of the real guarantee — set the `sketch.showing` mark from THIS page, reload,
+  and assert the reload cleared it (pagehide) and added no drawing. Each reload is now awaited to a ready page, so
+  no CDP command is sent to a page mid-reload.
+- **Why:** P31's service-worker change made navigations cache-first (served instantly from the installed
+  generation) and dropped skipWaiting, so the reloaded page comes up faster; that narrowed the window of the
+  existing double-reload race and exposed it on CI. The app's crash-recovery behaviour is unchanged and correct —
+  the test's crash assertions pass every run; only the test's final reload sequence was racy. No SW generation
+  invariant or crash-recovery guarantee was weakened: the new check tests the exact pagehide-clears-showing
+  property more deterministically than two rapid reloads did.
+- **Rejected:** Bumping a timeout (doesn't fix the race — the command is rejected, not slow); reproducing by
+  slowing startup (would hide, not fix, the race); changing the SW back to network-first (that would reopen the
+  generation-mixing bug the 2nd pass fixed).
+- **Files:** tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the crash-recovery test 6× (also under load) green; full `npm run test:e2e` 55,
+  `npm test` 107; Semgrep clean; records/guard/hooks and the portable build pass. (Could not reproduce the CI flake
+  locally — 12× in isolation under load and the full suite under 4× CPU load all passed — consistent with a timing
+  race that only surfaces under CI contention; the fix removes the race rather than masking it.)
+- **Pending:** owner pushes; the deferred per-editor picture reference-counting follow-up still stands.
+
 ## 2026-12-17 — P31 adversarial 4th pass: fix starvation, reservation leak, and big-slot race in exports
 - **Phase / issue:** P31 (Codex adversarial 4th pass on commit 6cee770)
 - **What:** Three bugs in the export-reservation mechanism itself.
