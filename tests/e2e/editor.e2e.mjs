@@ -1851,3 +1851,47 @@ test('a picture taken out by undo, or refused, is not kept in the drawing; redo 
     await page.close();
   }
 });
+
+// P31: the language menu grew to nine options; before this phase five were clipped behind overflow:hidden and
+// could not be reached. Each option's label must be laid out (a non-zero box) and inside the drawer at every
+// viewport, so a user can switch to any language.
+test('every language in the menu is reachable at phone, tablet and desktop widths', { skip }, async () => {
+  for (const [width, height, mobile] of [[375, 812, true], [768, 1024, false], [1280, 800, false]]) {
+    const page = await browser.newPage({ width, height, mobile });
+    try {
+      await open(page);
+      await page.click('#menu-button');
+      await page.waitFor('document.getElementById("menu").open');
+      // The drawer scrolls, so each label is scrolled into view before the clickability check (the bug being
+      // tested was horizontal clipping of the labels, not scroll position).
+      const report = await page.eval(`(() => {
+        const seg = document.querySelector('.drawer-seg-wrap');
+        const segBox = seg.getBoundingClientRect();
+        return [...document.querySelectorAll('input[name="lang"]')].map((input) => {
+          const label = input.closest('label');
+          label.scrollIntoView({ block: 'center' });
+          const r = label.getBoundingClientRect();
+          const cx = (r.left + r.right) / 2;
+          const cy = (r.top + r.bottom) / 2;
+          return {
+            value: input.value,
+            sized: r.width > 0 && r.height > 0,
+            // Not clipped horizontally: the label stays within the language segment's own box.
+            inside: r.left >= segBox.left - 0.5 && r.right <= segBox.right + 0.5,
+            // The point the user would click lands on this label (or its radio), not under a sibling.
+            onTop: label.contains(document.elementFromPoint(cx, cy)),
+          };
+        });
+      })()`);
+      assert.equal(report.length, 9, `${width}: nine languages`);
+      for (const l of report) {
+        assert.ok(l.sized, `${width}: "${l.value}" has a box`);
+        assert.ok(l.inside, `${width}: "${l.value}" is inside the drawer`);
+        assert.ok(l.onTop, `${width}: "${l.value}" is clickable (on top at its center)`);
+      }
+      assert.deepEqual(page.errors, []);
+    } finally {
+      await page.close();
+    }
+  }
+});

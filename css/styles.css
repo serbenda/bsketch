@@ -254,6 +254,25 @@ fieldset.drawer-section legend {
   border-left: 1px solid var(--border);
 }
 
+/* The language segment has nine options: a three-column wrapping grid so every language is reachable and
+   clickable. (The single-row .drawer-seg clipped five of them behind overflow:hidden; the 2-/3-option
+   appearance segment keeps its single row.) The 1px gap over the border-coloured grid draws the separators. */
+.drawer-seg-wrap {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--border);
+}
+
+.drawer-seg-wrap label {
+  min-width: 0;
+  background: var(--bg);
+}
+
+.drawer-seg-wrap label + label {
+  border-left: 0;
+}
+
 .drawer-seg input,
 .drawer-swatches input {
   position: absolute;

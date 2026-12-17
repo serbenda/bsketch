@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Language menu: a wrapping grid so every language is reachable
+- **Phase / issue:** P31
+- **What:** The language `.drawer-seg` gets a `.drawer-seg-wrap` modifier: a three-column grid (1px gap over a
+  border-coloured background for the separators, `min-width:0` labels) instead of a single `overflow:hidden` row.
+  The 2-/3-option appearance segment is unchanged. New e2e test checks all nine language options are sized, not
+  clipped horizontally and clickable at 375/768/1280.
+- **Why:** The segment was 285px wide while its nine labels ran to 503px, so Português, Deutsch, Italiano, 简体中文
+  and 日本語 sat outside the clipped box and could not be selected at any viewport — a release blocker introduced
+  when P28/P29 grew the list to nine without changing the single-row layout.
+- **Rejected:** `flex-wrap` with per-label dividing borders (the `label + label` border-left lands wrong across
+  grid rows); shrinking the font to force one row (would clip again in longer translations).
+- **Files:** css/styles.css, index.html, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "every language in the menu is reachable" at phone/tablet/desktop widths,
+  pass; live check pending at close.
+- **Pending:** the rest of P31.
+
 ## 2026-12-17 — Plan P31: release-readiness fixes (usability, a11y, responsive, performance)
 - **Phase / issue:** P31
 - **What:** Added `docs/phases/P31-release-readiness.md` and the ROADMAP row for it. Plans the quick wins of the
