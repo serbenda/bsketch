@@ -222,6 +222,35 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31 adversarial 3rd pass: one ceiling for cache+export decodes; destroy forgets history pictures
+- **Phase / issue:** P31 (Codex adversarial 3rd pass)
+- **What:** Closed the last two decode-accounting gaps.
+  - [HIGH, engine — js/render.js] Export decodes (`decodeOnce`) now go through the SAME admission/reservation as
+    cache decodes: a `reserved` counter is added to `cachedPixels` in the ceiling check (`fits`), `decodeOnce`
+    awaits `reserveFor(px, big)` until it fits (trimming each round, so the wait is bounded, never a deadlock) and
+    returns a `release()` that `paintSceneOnce` calls after painting to free both the image and the reservation.
+    `pictureCache().pixels` now reports cache + reservations. Before, exports bypassed the budget entirely, so an
+    export could decode on top of a still-pending (forgotten) cache decode and overlap past PICTURE_CEILING.
+  - [MED, engine — js/editor.js] `createHistory` exposes its held pictures (`files()`); `destroy()` and
+    `setScene()` now forget the editor's whole owned set — the current scene's files AND the history's — via
+    `forgetPictures`, which also accepts an iterable now. Before, `destroy()` forgot only `scene.files`, so a
+    decode for a since-deleted picture (moved to history) or a drawing switched away from was never forgotten and
+    its reservation/decoded image was retained for the document's lifetime.
+- **Why:** The 3rd Codex pass showed the reservation invariant held only for cache decodes, not exports, and that
+  teardown missed pictures the editor still owned via history/previous scenes.
+- **Rejected:** Tracking every data: URL the editor ever touched in an unbounded Set (would retain base64 strings
+  for the session); a full render.js reference-counting refactor now (deferred — see the phase's Out list; the
+  minimal correct version makes both regressions pass without it).
+- **Files:** js/render.js, js/editor.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/phases/P31-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `node --test` — new unit "an export decode and a forgotten cache decode share one ceiling" (the
+  export waits while a 256 MP forgotten decode is pending, the combined reserved total never exceeds the ceiling,
+  then proceeds and releases); new e2e "destroy and setScene forget the pictures the editor holds" (insert, delete
+  or setScene, destroy, assert the cache is released). `npm test` 104; `npm run test:e2e` 55; Semgrep clean;
+  records/guard/hooks and the portable build pass.
+- **Pending:** one residual orphan edge noted as a deferred follow-up in the phase (per-editor reference counting);
+  the coordinator will run a final Codex pass.
+
 ## 2026-12-17 — P31 adversarial re-pass: teardown decode reservation and generation-locked navigations
 - **Phase / issue:** P31 (Codex adversarial re-pass on the two fix commits)
 - **What:** Closed the remaining hole in each earlier fix.

@@ -58,6 +58,15 @@ i18n seam:
 - Per-language i18n code-splitting (audit 4.6). Later phase.
 - Import/paste over-limit truncation reporting (audit 1.2) — touches the frozen format path; later phase,
   additive, coordinated with Snowlog.
+- **Picture-cache per-editor reference counting** (deferred, from the Codex adversarial re-passes). This round
+  made export decodes reserve under the same ceiling as cache decodes, kept in-flight reservations across trim and
+  teardown, and had `destroy()`/`setScene()` forget the current scene's *and* the undo history's pictures. One
+  residual edge remains: a picture decoded then dropped from *both* the scene and the history (e.g. inserted,
+  undone, the redo cleared, and the undo step then evicted by the history's size bound) is no longer referenced by
+  the editor, so `destroy()` can't forget it; its reservation holds only until the decode settles (no ceiling
+  bypass), after which it is a settled orphan that the LRU trims under pressure. Proper scoped ownership /
+  reference counting in `render.js` (release a picture when its last referencing editor is gone) is the clean fix
+  and its own later phase.
 
 ## What NOT to do
 - Do not change `scene.js` serialize/parse `over_limits` throw or `mergeScenes` `conflict`/`limit` return

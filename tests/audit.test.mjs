@@ -497,6 +497,43 @@ test('forgetting a scene mid-decode keeps the in-flight reservation until the de
   }
 });
 
+test('an export decode and a forgotten cache decode share one ceiling (export waits, never overlaps past it)', async () => {
+  const started = [];
+  const resolvers = new Map(); // decode src → resolve(ok)
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => resolvers.set(this.src, res)); }
+  };
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const big = pngOf(16000, 16000); // 256 MP, over 50 MP → the big path
+  const small = pngOf(6000, 6000); // 36 MP
+  try {
+    // A 256 MP cache decode starts, then its editor is destroyed (forgotten) while it is still decoding.
+    paintScene(fakeCtx(), scene([big]), { width: 1e6, height: 1e6 });
+    assert.deepEqual(started, [big], 'the cache decode started');
+    forgetPictures(scene([big]).files);
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the in-flight decode is still reserved');
+    // Export a 36 MP picture while the 256 MP decode is pending: 256 + 36 = 292 M > the 268 M ceiling, so the
+    // export must wait rather than start a second decode on top of the first.
+    const out = [];
+    const exportDone = toImageBlob(fakeDoc(out), scene([small]), { padding: 0 });
+    await flush();
+    assert.ok(!started.includes(small), 'the export does not start a decode while the big one holds the budget');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the combined reserved total never passes the ceiling');
+    // The big decode finishes: the budget frees, the export proceeds.
+    resolvers.get(big)(true);
+    await flush();
+    assert.ok(started.includes(small), 'the export decodes once there is room');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'still within the ceiling');
+    resolvers.get(small)(true);
+    assert.equal(await exportDone, 'blob');
+    assert.equal(pictureCache().pixels, 0, 'the export released its reservation and the big one was disposed');
+  } finally {
+    for (const r of resolvers.values()) r(false);
+    await flush();
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {

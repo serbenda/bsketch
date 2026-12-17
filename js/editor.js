@@ -172,6 +172,8 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
     get canRedo() { return redo.length > 0; },
     get steps() { return undo.length + redo.length; },
     get chars() { return chars; },
+    // The pictures the history is holding (one entry per distinct data: URL): what an undo or redo could bring back.
+    files: () => [...held.keys()],
   };
 }
 
@@ -2299,8 +2301,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function getScene() {
     return structuredClone(scene);
   }
+  // Every picture this editor still holds: the current scene's and the undo/redo history's. Releasing exactly this
+  // set (not just the current scene) means a decode started for a since-deleted picture, or one from a drawing we
+  // have moved away from, is forgotten too — so its reservation is released when its decode settles instead of being
+  // kept for the document's lifetime.
+  const ownedPictures = () => [...Object.values(scene.files || {}), ...steps.files()];
   function setScene(next, { fit = true } = {}) {
     finishText();
+    forgetPictures(ownedPictures()); // the outgoing scene and history: release their pictures (history is cleared)
     scene = structuredClone(next);
     update(scene.elements);
     selected.clear();
@@ -2358,7 +2366,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       alive = false;
       ro.disconnect();
       offImages();
-      forgetPictures(scene.files);
+      forgetPictures(ownedPictures()); // the current scene's pictures AND any the history still holds
       document.removeEventListener('fullscreenchange', onFullscreen);
       clearTimeout(flowTimer);
       clearTimeout(laserTimer);

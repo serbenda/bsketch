@@ -2036,6 +2036,56 @@ test('a picture taken out by undo, or refused, is not kept in the drawing; redo 
   }
 });
 
+// P31 (adversarial): an editor's destroy() (and setScene()) must forget every picture the editor still holds — the
+// current scene's AND the undo history's — so a picture that was deleted (moved to history) or that belonged to a
+// drawing switched away from is released from the global picture cache instead of retained for the document's life.
+test('destroy and setScene forget the pictures the editor holds, releasing the cache', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const R = await import('./js/render.js');
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
+      const raf = () => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+      const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
+      const waitDecoded = async () => { for (let i = 0; i < 50; i++) { if (R.pictureCache().pixels > 0) return true; await sleep(20); } return false; };
+      async function run(removeIt) {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+        document.body.append(box);
+        const ed = createEditor(box);
+        await ed.insertImage(new File([blob], 'a.png', { type: 'image/png' }));
+        await raf();
+        const decoded = await waitDecoded(); // the picture is now decoded in the global cache
+        removeIt(ed);
+        ed.destroy();
+        box.remove();
+        await raf();
+        return { decoded, after: R.pictureCache().pixels };
+      }
+      const out = {};
+      // Deleted (Ctrl+A, Delete): the picture moves into the undo history, not the current scene.
+      out.deleted = await run((ed) => {
+        ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }));
+        ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      });
+      // Replaced via setScene(): the old scene and its history (with the picture) are gone.
+      out.replaced = await run((ed) => ed.setScene({ type: 'sketch', version: 1, background: '#ffffff', elements: [] }));
+      return out;
+    })()`);
+    assert.equal(r.deleted.decoded, true, 'the inserted picture was decoded into the cache');
+    assert.equal(r.deleted.after, 0, 'delete + destroy releases it (not retained for the document lifetime)');
+    assert.equal(r.replaced.decoded, true, 'decoded again in the second round');
+    assert.equal(r.replaced.after, 0, 'setScene + destroy releases it');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 // P31: the save-state indicator and the memory-fallback banner. When the browser blocks both IndexedDB and
 // localStorage the app keeps drawings only in memory; it must say so, persistently, instead of pretending saves
 // worked. The indicator must also move Saving → Saved on a normal save.
