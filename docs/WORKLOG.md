@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Export: say which formats the transparent/selection options affect
+- **Phase / issue:** P31
+- **What:** A note under the two export checkboxes: "These two options apply to PNG and SVG. PDF always exports
+  every frame on a solid background." String added in all eight languages.
+- **Why:** "Transparent background" and "Only the selection" sit in the same Export block as the PDF button but
+  PDF ignores both (it always exports every frame opaque), so a user ticking them and exporting a PDF silently
+  got the opposite of what they asked.
+- **Rejected:** Disabling the checkboxes for PDF (there is no persistent "target": each format is its own button,
+  so a note is clearer than a control that toggles on click); dropping the options for PDF (they are valid for the
+  other formats).
+- **Files:** index.html, js/i18n.js
+- **Commits:** this one.
+- **Tested:** `node` check that the note translates in all seven non-English languages; visible in the live check
+  at close.
+- **Pending:** the rest of P31.
+
 ## 2026-12-17 — A persistent save-state indicator, conflict marks and a memory-fallback banner
 - **Phase / issue:** P31
 - **What:** A header `#save-state` output shows Saving / Saved / Not saved / Saved as a copy / Session only; it is
