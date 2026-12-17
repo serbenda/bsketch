@@ -356,9 +356,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     btn('notes', 'Speaker notes (N)', () => toggleNotes()),
     laserBtn, penBtn, clearInkBtn,
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
+  // On a phone the toolbar scrolls, so the selected tool's name is shown here (hidden on wider screens by CSS).
+  const toolName = ui('div', { class: 'sk-toolname', 'aria-hidden': 'true' });
   const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
   if (readOnly) root.append(stage);
-  else root.append(stage, toolbar, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
+  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
   container.append(root);
   const ctx = canvas.getContext('2d');
 
@@ -687,6 +689,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === t));
     // The selected tool becomes the toolbar's single tab stop.
     if (toolButtons.has(t)) setTabstop(toolButtons.get(t));
+    toolName.textContent = tr((TOOLS.find(([id]) => id === t) || [, ''])[1]);
     canvas.style.cursor = t === 'hand' ? 'grab' : t === 'select' ? 'default' : 'crosshair';
     redraw();
     syncPanel();

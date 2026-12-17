@@ -639,14 +639,18 @@ test('opens offline once it has loaded', { skip }, async () => {
   }
 });
 
-test('on a phone nothing overflows the screen', { skip }, async () => {
+test('on a phone the bars stay on screen and the tools are a comfortable size', { skip }, async () => {
   const page = await browser.newPage({ width: 390, height: 844, mobile: true });
   try {
     await open(page);
+    // No bar overflows the viewport (the toolbar scrolls inside its own box; it must not spill off the screen).
     const overflow = await page.eval('[...document.querySelectorAll(".sk-toolbar, .header, .sk-bottom")].map((e) => e.getBoundingClientRect()).some((r) => r.right > innerWidth + 1 || r.left < -1)');
-    assert.equal(overflow, false);
-    const hiddenTools = await page.eval('(() => { const t = document.querySelector(".sk-toolbar"); return t.scrollWidth > t.clientWidth + 1; })()');
-    assert.equal(hiddenTools, false, 'all tools fit without scrolling');
+    assert.equal(overflow, false, 'nothing spills off the screen');
+    // Tool buttons are a comfortable ~40 px touch target (they scroll rather than shrink to fit).
+    const size = await page.eval('(() => { const b = document.querySelector(".sk-toolbar .sk-btn"); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()');
+    assert.ok(size.w >= 40 && size.h >= 40, `tool targets are ~40px (got ${size.w}x${size.h})`);
+    // The selected tool's name is shown (the toolbar scrolls, so the active tool stays identifiable).
+    assert.ok(await page.eval('(() => { const n = document.querySelector(".sk-toolname"); return n && getComputedStyle(n).display !== "none" && n.textContent.length > 0; })()'), 'the selected tool name is visible');
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();

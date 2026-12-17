@@ -142,6 +142,9 @@ const editor = createEditor($('canvas'), {
   t,
 });
 editor.focus();
+// The site's editor fills the viewport, so it opts into the engine's safe-area insets (notch, home indicator).
+// An embedded editor (Snowlog) does not add this class and keeps its plain offsets.
+editor.root.classList.add('sk-safe-area');
 
 // Returning focus after a dialog closes. Native <dialog> returns focus to the control that opened it, but the
 // menu/help/text-to-diagram handlers used to force it onto the canvas, which a keyboard or screen-reader user

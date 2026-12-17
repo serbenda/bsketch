@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Phone tool targets, the presentation bar's overflow, and scoped safe-area insets
+- **Phase / issue:** P31
+- **What:** (engine) On phones (≤640px) the tools are ~40px targets; the toolbar scrolls with an edge-fade "more"
+  affordance, and a new `.sk-toolname` pill shows the selected tool (set in `setTool`). The presentation bar gets
+  `max-width: calc(100% - 12px)` and `overflow-x:auto` so it no longer clips at 375px. Edge-anchored bars take
+  `env(safe-area-inset-*)` only under a `sk-safe-area` class that a full-viewport host opts into (the site adds it
+  via `editor.root.classList.add`); an embedded editor keeps plain offsets. Documented in ARCHITECTURE.
+- **Why:** 28px targets packed tight invited wrong taps and the last tools sat off-edge with no affordance; the
+  377px-wide present bar was clipped 2.5px each side at 375px; `viewport-fit=cover` with fixed offsets let a notch
+  or home indicator cover the engine's bars in a standalone PWA.
+- **Rejected:** A full pop-up "more" menu (new DOM/focus state for a Medium finding; a scrolling bar with an edge
+  fade and the tool-name pill is the audit's "or add a scroll affordance" and is lower-risk for Snowlog to
+  re-copy); applying safe-area unconditionally (would over-pad an embedded editor, which the audit warns against).
+- **Files:** css/sketch.css, js/editor.js, js/app.js, docs/ARCHITECTURE.md, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the rewritten "on a phone the bars stay on screen and the tools are a comfortable size"
+  (no bar spills off; ~40px targets; the tool-name pill shows) at 390px; the language-menu and present-bar flows at
+  375/768/1280 still pass; `npm test` 97. 768/1280 unchanged (the mobile rules are scoped to ≤640px).
+- **Pending:** close the phase; engine changes Snowlog re-copies (editor.js, sketch.css).
+
 ## 2026-12-17 — Recoverable presentation-ink Clear, pen cap, and a library-delete confirm
 - **Phase / issue:** P31
 - **What:** (engine) Clearing a slide's pen ink (C / button) now stashes it per slide, so pressing C again while

@@ -55,6 +55,10 @@ flowchart LR
     English — no behaviour change. The engine never inserts translated text as HTML (it builds the DOM with
     `textContent`), so a translation cannot inject markup. Snowlog passes its own `t`; the sketch site passes
     `translator(lang)` from `js/i18n.js`.
+  - **Safe-area insets:** the editor's edge-anchored bars take `env(safe-area-inset-*)` only under the
+    `sk-safe-area` class on the editor root. A full-viewport host adds it (the sketch site does,
+    `editor.root.classList.add('sk-safe-area')`); an embedded editor that sits away from the screen edge leaves it
+    off and keeps its plain offsets, so it is not over-padded.
 
 ## External sources
 | Source | What it provides | License | If it fails… |
