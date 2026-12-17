@@ -1581,6 +1581,13 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     // The persistent save-state indicator shows the conflict, and the copy is marked in the drawings list.
     assert.equal(await a.eval('document.getElementById("save-state").dataset.state'), 'conflict');
     assert.match(await a.eval(`(() => { const el = document.querySelector('.drawing-conflict'); return el ? el.textContent : ''; })()`), /conflict copy/);
+    // Save state is per drawing, not global: opening the original (not the copy) must not keep reading "conflict".
+    await a.eval(`[...document.querySelectorAll('#drawings button')].find((btn) => !btn.classList.contains('drawing-conflict') && btn.getAttribute('aria-current') !== 'true').click()`);
+    assert.equal(await a.waitFor('document.getElementById("save-state").dataset.state === "saved" ? "saved" : false', 10000), 'saved', 'the original shows Saved, not the copy\'s conflict');
+    // Back to the copy to continue the rest of the test.
+    await a.eval(`[...document.querySelectorAll('#drawings button.drawing-conflict')][0].click()`);
+    await a.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).active !== ' + JSON.stringify(id));
+    await a.eval('document.querySelector(".sk-editor").focus()');
     // A goes on in its copy, B in the original: no more copies.
     await a.press('r');
     await a.drag(atA(100, 100), atA(200, 150));
@@ -2067,6 +2074,56 @@ test('the save-state indicator, and a persistent banner when storage is only in 
     assert.deepEqual(mem.errors, []);
   } finally {
     await mem.close();
+  }
+});
+
+// P31 (adversarial): the save state is per drawing, so deleting a drawing while its save is still pending must not
+// strand the indicator at "Saving…" on the replacement drawing.
+test('deleting a drawing mid-edit does not strand the save indicator at "Saving…"', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.eval('window.confirm = () => true');
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-40, -40), at(40, 40)); // a change → the chip reads "Saving…"
+    assert.equal(await page.eval('document.getElementById("save-state").dataset.state'), 'saving');
+    // Delete the drawing before the 400 ms debounce flush completes.
+    await page.click('#menu-button');
+    await page.click('#delete');
+    await page.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 1 && !document.getElementById("canvas").inert');
+    // The replacement drawing is empty and freshly loaded: the indicator reflects it, not the deleted one.
+    const state = await page.eval('document.getElementById("save-state").dataset.state');
+    assert.notEqual(state, 'saving', `the replacement is not stranded at "Saving…" (got "${state}")`);
+    assert.equal((await scene(page) || { elements: [] }).elements.length, 0, 'the replacement is empty');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31 (adversarial): all dialogs shared one opener variable, so Help / Text-to-diagram opened from the menu lost
+// their opener (the menu's async close handler cleared it) and closing them fell back to the canvas. Each dialog
+// must return focus to the menu button it was opened from.
+test('Help and Text-to-diagram opened from the menu return focus to the menu button', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    for (const [trigger, dialogId] of [['#help', 'help-dialog'], ['#text-diagram', 'td-dialog']]) {
+      // A real opener: focus the menu button and open the menu with the keyboard.
+      await page.eval('document.getElementById("menu-button").focus()');
+      await page.press('Enter');
+      await page.waitFor('document.getElementById("menu").open');
+      await page.click(trigger);
+      await page.waitFor(`document.getElementById("${dialogId}").open`);
+      await page.press('Escape');
+      await page.waitFor(`!document.getElementById("${dialogId}").open`);
+      assert.equal(await page.eval('document.activeElement.id'), 'menu-button', `${dialogId} returns focus to the menu button`);
+    }
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
   }
 });
 

@@ -49,10 +49,28 @@ let sessionOnly = false; // storage degraded to in-memory (set once the store op
 const SAVE_TEXT = {
   saving: 'Saving…', saved: 'Saved', unsaved: 'Not saved', conflict: 'Saved as a copy', session: 'Session only',
 };
+// The save state is tracked per drawing id, not globally, so it never leaks from one drawing to another when the
+// user switches, a conflict copy is made, or a drawing is deleted mid-save.
+const drawingState = new Map(); // drawing id → 'saving' | 'saved' | 'unsaved' | 'conflict'
 function showSave(state) {
   const s = sessionOnly ? 'session' : state;
-  saveStateLine.dataset.state = s;
-  saveStateLine.textContent = t(SAVE_TEXT[s] || '');
+  saveStateLine.dataset.state = s || '';
+  saveStateLine.textContent = s ? t(SAVE_TEXT[s] || '') : '';
+}
+// Records a drawing's state and, if it is the one on screen, shows it.
+function setDrawingState(id, state) {
+  if (state == null) drawingState.delete(id);
+  else drawingState.set(id, state);
+  if (id === drawings.active) showSave(state ?? null);
+}
+// After showActive(): the active drawing was just loaded from storage (we flush before switching), so its chip
+// reflects that truth — Saved if it has a stored scene, blank if it is still empty — overriding any stale state.
+function syncSaveChip() {
+  const id = drawings.active;
+  const state = base !== null ? 'saved' : null;
+  if (state == null) drawingState.delete(id);
+  else drawingState.set(id, state);
+  showSave(state);
 }
 
 // The drawings kept in this browser (see drawings.js and store.js). Storage that can't be read (blocked site data)
@@ -86,9 +104,8 @@ async function saved() {
 // version stays where it was. A failure says so and leaves the change waiting (see flush).
 // Conflict copies made in this session, so the drawings list can mark them.
 const conflictIds = new Set();
-// Set true when the last save made a conflict copy; cleared by the next clean save (so the indicator reads
-// "Conflict" until work is next stored normally).
-let conflicted = false;
+// Stores the scene; returns 'saved', 'conflict' (another tab changed it, so this version became a copy) or false
+// (a failure, the change stays waiting). The caller (saveNow) records the state against the right drawing id.
 async function store(scene) {
   let text;
   try {
@@ -100,17 +117,15 @@ async function store(scene) {
   try {
     if (await scenes.swap(drawings.active, base, text)) {
       base = text;
-      conflicted = false;
-      return true;
+      return 'saved';
     }
     const name = `${activeOf(drawings)?.name || t('Drawing')} (${t('conflict copy')})`;
     const id = await createDrawing(storage, scenes, drawings, name, scene);
     conflictIds.add(id);
-    conflicted = true;
     base = text;
     renderDrawings();
     notify(fill(t('This drawing was changed in another tab. Your version was kept as "{name}".'), { name: activeOf(drawings)?.name || name }));
-    return true;
+    return 'conflict';
   } catch {
     notify(t('Could not save in this browser. Use "Save" so you do not lose the drawing.'));
     return false;
@@ -128,7 +143,7 @@ const editor = createEditor($('canvas'), {
   onChange: (scene) => {
     clearTimeout(timer);
     pending = scene;
-    showSave('saving');
+    setDrawingState(drawings.active, 'saving');
     timer = setTimeout(flush, 400);
   },
   // The G key: remembered like the menu's switch.
@@ -148,18 +163,29 @@ editor.root.classList.add('sk-safe-area');
 
 // Returning focus after a dialog closes. Native <dialog> returns focus to the control that opened it, but the
 // menu/help/text-to-diagram handlers used to force it onto the canvas, which a keyboard or screen-reader user
-// loses track of. rememberOpener() before showModal() and restoreOpener() on close send focus back to the opener;
-// actions that start canvas editing (inserting a diagram) focus the canvas themselves.
-let dialogOpener = null;
-function rememberOpener() {
-  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+// loses track of. The opener is kept per dialog (a WeakMap), not in one shared variable: opening Help or
+// Text-to-diagram from the menu used to overwrite the single opener, and the menu's later async close handler
+// then cleared it, so closing the second dialog fell back to the canvas instead of the menu button.
+const openerOf = new WeakMap();
+function rememberOpener(dialog) {
+  openerOf.set(dialog, document.activeElement instanceof HTMLElement ? document.activeElement : null);
 }
-function restoreOpener() {
-  const o = dialogOpener;
-  dialogOpener = null;
+function restoreOpener(dialog) {
+  const o = openerOf.get(dialog);
+  openerOf.delete(dialog);
   // A focusable, still-visible opener (not one hidden inside a closed dialog); otherwise the canvas.
   if (o && o.isConnected && o.offsetParent !== null && o !== document.body) o.focus();
   else editor.focus();
+}
+// Opens a dialog from the menu, waiting for the menu to finish closing first, so the opener recorded for the new
+// dialog is the menu button (which the menu's close handler focuses), not a control inside the vanishing menu.
+function openFromMenu(open) {
+  if (menu.open) {
+    menu.addEventListener('close', open, { once: true });
+    closeMenu();
+  } else {
+    open();
+  }
 }
 
 function download(data, name, type) {
@@ -186,13 +212,17 @@ async function saveNow() {
   if (!pending) return true;
   if (!scenes) return false;
   const scene = pending;
-  if (!(await store(scene))) {
-    showSave('unsaved');
+  const id = drawings.active; // the drawing being saved (store() may switch to a conflict copy)
+  const outcome = await store(scene);
+  if (!outcome) {
+    setDrawingState(id, 'unsaved');
     return false;
   }
   if (pending === scene) pending = null; // a change made while saving is still waiting
   try { touch(storage, drawings); } catch { /* the list's dates only */ }
-  if (!pending) showSave(conflicted ? 'conflict' : 'saved');
+  // Record against the drawing now active: on a conflict that is the copy; otherwise the one we saved. Only mark it
+  // done when nothing is still waiting (a change made during the save already set it back to "Saving").
+  if (!pending) setDrawingState(drawings.active, outcome === 'conflict' ? 'conflict' : 'saved');
   return !pending;
 }
 // Shows the drawing that is open now (after creating, opening or deleting one).
@@ -212,6 +242,7 @@ async function showActive() {
   }
   renderDrawings();
   editor.focus();
+  syncSaveChip(); // show THIS drawing's state, not the one we came from
 }
 
 // Opens the scene store, moves what older versions kept in localStorage into it, and shows the open drawing.
@@ -340,6 +371,7 @@ $('delete').addEventListener('click', async () => {
   if (!d || !window.confirm(fill(t('Delete "{name}" from this browser? It can\'t be undone (Save it first if you want to keep a copy).'), { name: d.name }))) return;
   clearTimeout(timer);
   pending = null;
+  drawingState.delete(d.id); // no stale "Saving…"/state from the drawing being deleted
   $('canvas').inert = true;
   await saving; // a save under way finishes first, so it can't bring the drawing back
   try {
@@ -459,15 +491,15 @@ for (const b of document.querySelectorAll('.td-example')) {
     tdText.focus();
   });
 }
-$('text-diagram').addEventListener('click', () => {
-  closeMenu();
+function openTextDiagram() {
   tdCount();
-  rememberOpener();
+  rememberOpener(tdDialog);
   tdDialog.showModal();
   tdText.focus();
-});
+}
+$('text-diagram').addEventListener('click', () => openFromMenu(openTextDiagram));
 tdDialog.addEventListener('close', () => {
-  if (tdDialog.returnValue !== 'insert') return restoreOpener();
+  if (tdDialog.returnValue !== 'insert') return restoreOpener(tdDialog);
   const r = editor.insertText(tdText.value, { direction: $('td-direction').value || undefined });
   if (r) {
     notify(fill(t('Drawn: {n} boxes, {e} arrows.'), { n: r.nodes, e: r.edges }));
@@ -480,15 +512,12 @@ tdDialog.addEventListener('close', () => {
 const helpDialog = $('help-dialog');
 function openHelp() {
   if (helpDialog.open || document.fullscreenElement || document.querySelector('dialog[open]')) return;
-  rememberOpener();
+  rememberOpener(helpDialog);
   helpDialog.showModal();
   helpDialog.querySelector('.drawer-close').focus();
 }
-$('help').addEventListener('click', () => {
-  closeMenu();
-  openHelp();
-});
-helpDialog.addEventListener('close', () => restoreOpener());
+$('help').addEventListener('click', () => openFromMenu(openHelp));
+helpDialog.addEventListener('close', () => restoreOpener(helpDialog));
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== '?' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const el = ev.target;
@@ -530,7 +559,7 @@ const menu = $('menu');
 const menuButton = $('menu-button');
 function openMenu() {
   syncMenu();
-  rememberOpener();
+  rememberOpener(menu);
   menu.showModal();
   menuButton.setAttribute('aria-expanded', 'true');
 }
@@ -539,7 +568,7 @@ function closeMenu() {
 }
 menu.addEventListener('close', () => {
   menuButton.setAttribute('aria-expanded', 'false');
-  restoreOpener();
+  restoreOpener(menu);
 });
 menuButton.addEventListener('click', openMenu);
 $('menu-close').addEventListener('click', closeMenu);

@@ -222,6 +222,32 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31 adversarial fixes: per-drawing save state and per-dialog focus opener
+- **Phase / issue:** P31 (Codex adversarial pass)
+- **What:** The other two adversarial bugs, both in `js/app.js`.
+  - [MED] Save state is tracked per drawing id (`drawingState` map) instead of a tab-global `conflicted` flag;
+    `store()` returns `'saved' | 'conflict' | false` and `saveNow` records it against the drawing that is active
+    after the save; `showActive()` calls `syncSaveChip()`, which re-derives the chip from storage (Saved if the
+    drawing has a stored scene, blank if empty); deleting a drawing drops its state. Opening the original after a
+    conflict copy no longer reads "Saved as a copy"; deleting mid-edit no longer strands the replacement at
+    "Saving…"; a freshly loaded drawing shows its real state.
+  - [MED] The dialog opener is kept per dialog (a `WeakMap`) rather than one shared variable, and Help /
+    Text-to-diagram are opened via `openFromMenu`, which waits for the menu's close before recording the opener and
+    opening — so the menu's async close handler can't clear the new dialog's opener. Closing Help or Text-to-diagram
+    opened from the menu now returns focus to the menu button, not the canvas.
+- **Why:** `conflicted` was global and `showActive` never refreshed the chip, so save state leaked between
+  drawings; all dialogs shared one `dialogOpener`, so a dialog opened from the menu lost its opener.
+- **Rejected:** Recording the opener inside the still-closing menu (its controls vanish — waiting for the menu's
+  close gives the menu button as the opener); a single global chip reset on `showActive` only (per-drawing tracking
+  is what the finding asks for and is robust to interleaved saves).
+- **Files:** js/app.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` e2e — the two-tab test now also switches to the original and asserts the chip reads
+  "Saved" not "conflict"; new "deleting a drawing mid-edit does not strand the save indicator at Saving…" and
+  "Help and Text-to-diagram opened from the menu return focus to the menu button"; the save-state/banner, side-menu
+  and text-to-diagram tests still pass.
+- **Pending:** rerun the full suites, Semgrep, records/guard/hooks, portable build, and the live CDP check.
+
 ## 2026-12-17 — P31 adversarial fixes: in-flight decode reservation and an immutable SW shell
 - **Phase / issue:** P31 (Codex adversarial pass)
 - **What:** Two of the four bugs the adversarial review found.
