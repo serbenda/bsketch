@@ -16,6 +16,28 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — A persistent save-state indicator, conflict marks and a memory-fallback banner
+- **Phase / issue:** P31
+- **What:** A header `#save-state` output shows Saving / Saved / Not saved / Saved as a copy / Session only; it is
+  driven from the save pipeline (`onChange`→saving, `saveNow`→saved/conflict, a failed `store`→unsaved) and
+  clears only on a successful write. Conflict copies are tracked (`conflictIds`) and marked with a dot and a title
+  in the drawings list. When `openSceneStore` falls back to the in-memory store (or the drawings index has no
+  localStorage), a persistent `#memory-banner` recommends Save/Export and the indicator stays "Session only".
+  New `--control-border`, `--danger`, `--warn` tokens (light and dark); site control borders raised to
+  `--control-border`. New strings in all eight languages. Two e2e tests (indicator + banner; conflict mark in the
+  two-tab test).
+- **Why:** The only signal of a failed or conflicting save was a toast that auto-cleared after 3.5 s, and the
+  in-memory fallback behaved like a successful save while the menu still said "Drawings in this browser" — so on
+  full, slow or blocked storage a user could keep editing believing work was safe and lose it on tab close.
+- **Rejected:** A modal on storage failure (too disruptive for a transient full-storage blip); matching the
+  conflict copy by name to mark it (fragile across languages — the id is tracked instead); flipping the indicator
+  to "Saved" in the memory fallback (it would be a lie).
+- **Files:** js/app.js, index.html, css/styles.css, js/i18n.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the two e2e tests above (Saving→Saved, session-only banner persists, conflict state +
+  marked list item), pass. Full suites at close.
+- **Pending:** the rest of P31; the control-border token is also used by the engine fix later in P31.
+
 ## 2026-12-17 — Language menu: a wrapping grid so every language is reachable
 - **Phase / issue:** P31
 - **What:** The language `.drawer-seg` gets a `.drawer-seg-wrap` modifier: a three-column grid (1px gap over a

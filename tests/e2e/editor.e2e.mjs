@@ -1570,6 +1570,9 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     const copy = list.find((d) => d.id !== id);
     assert.match(copy.name, /conflict copy/);
     assert.deepEqual(JSON.parse(await stored(a, copy.id)).elements.map((e) => e.type), ['ellipse'], 'A\'s version is the copy');
+    // The persistent save-state indicator shows the conflict, and the copy is marked in the drawings list.
+    assert.equal(await a.eval('document.getElementById("save-state").dataset.state'), 'conflict');
+    assert.match(await a.eval(`(() => { const el = document.querySelector('.drawing-conflict'); return el ? el.textContent : ''; })()`), /conflict copy/);
     // A goes on in its copy, B in the original: no more copies.
     await a.press('r');
     await a.drag(atA(100, 100), atA(200, 150));
@@ -1849,6 +1852,47 @@ test('a picture taken out by undo, or refused, is not kept in the drawing; redo 
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
+  }
+});
+
+// P31: the save-state indicator and the memory-fallback banner. When the browser blocks both IndexedDB and
+// localStorage the app keeps drawings only in memory; it must say so, persistently, instead of pretending saves
+// worked. The indicator must also move Saving → Saved on a normal save.
+test('the save-state indicator, and a persistent banner when storage is only in memory', { skip }, async () => {
+  // A normal load: Saving while a change is in flight, Saved once it is stored.
+  const ok = await browser.newPage();
+  try {
+    await open(ok);
+    assert.equal(await ok.eval('document.getElementById("memory-banner").hidden'), true, 'no banner with real storage');
+    const at = await screen(ok);
+    await ok.eval('document.querySelector(".sk-editor").focus()');
+    await ok.press('r');
+    await ok.drag(at(-40, -40), at(40, 40));
+    assert.equal(await ok.waitFor('document.getElementById("save-state").dataset.state === "saved" ? "saved" : false', 15000), 'saved');
+    assert.deepEqual(ok.errors, []);
+  } finally {
+    await ok.close();
+  }
+  // No storage at all: indexedDB and localStorage both throw on access, so the app uses an in-memory store.
+  const mem = await browser.newPage({ initScript: `
+    Object.defineProperty(window, 'indexedDB', { configurable: true, get() { throw new Error('blocked'); } });
+    Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  ` });
+  try {
+    await mem.goto(base);
+    await mem.waitFor('!!document.querySelector(".sk-canvas")');
+    await mem.waitFor('!document.getElementById("memory-banner").hidden');
+    assert.equal(await mem.eval('document.getElementById("save-state").dataset.state'), 'session');
+    // Drawing still works, and the state never flips to "saved" (nothing is truly kept).
+    const at = await screen(mem);
+    await mem.eval('document.querySelector(".sk-editor").focus()');
+    await mem.press('r');
+    await mem.drag(at(-40, -40), at(40, 40));
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(await mem.eval('document.getElementById("save-state").dataset.state'), 'session', 'still session-only after a change');
+    assert.deepEqual(mem.errors, []);
+  } finally {
+    await mem.close();
   }
 });
 

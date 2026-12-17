@@ -39,6 +39,22 @@ function notify(text) {
   notify.timer = setTimeout(() => { statusLine.textContent = ''; }, 3500);
 }
 
+// A persistent save-state indicator (unlike the toast, which clears after 3.5 s). It tells the truth about
+// whether the open drawing is safely stored: Saving while a write is in flight, Saved once it is, Not saved when
+// a save fails (the change stays waiting), Conflict copy when another tab's change made this one a copy, and
+// Session only when the browser gives us just in-memory storage. "Session only" is persistent and wins: in that
+// case nothing is ever truly kept, so the state must never read "Saved".
+const saveStateLine = $('save-state');
+let sessionOnly = false; // storage degraded to in-memory (set once the store opens)
+const SAVE_TEXT = {
+  saving: 'Saving…', saved: 'Saved', unsaved: 'Not saved', conflict: 'Saved as a copy', session: 'Session only',
+};
+function showSave(state) {
+  const s = sessionOnly ? 'session' : state;
+  saveStateLine.dataset.state = s;
+  saveStateLine.textContent = t(SAVE_TEXT[s] || '');
+}
+
 // The drawings kept in this browser (see drawings.js and store.js). Storage that can't be read (blocked site data)
 // leaves just the one drawing open, until the tab closes.
 const ls = (() => { try { return localStorage; } catch { return null; } })();
@@ -68,6 +84,11 @@ async function saved() {
 // Saves the open drawing; true once it is safely stored. If another tab changed this drawing since this tab read
 // it, this tab's version is kept as a new drawing (a conflict copy), which this tab goes on with; the other tab's
 // version stays where it was. A failure says so and leaves the change waiting (see flush).
+// Conflict copies made in this session, so the drawings list can mark them.
+const conflictIds = new Set();
+// Set true when the last save made a conflict copy; cleared by the next clean save (so the indicator reads
+// "Conflict" until work is next stored normally).
+let conflicted = false;
 async function store(scene) {
   let text;
   try {
@@ -79,10 +100,13 @@ async function store(scene) {
   try {
     if (await scenes.swap(drawings.active, base, text)) {
       base = text;
+      conflicted = false;
       return true;
     }
     const name = `${activeOf(drawings)?.name || t('Drawing')} (${t('conflict copy')})`;
-    await createDrawing(storage, scenes, drawings, name, scene);
+    const id = await createDrawing(storage, scenes, drawings, name, scene);
+    conflictIds.add(id);
+    conflicted = true;
     base = text;
     renderDrawings();
     notify(fill(t('This drawing was changed in another tab. Your version was kept as "{name}".'), { name: activeOf(drawings)?.name || name }));
@@ -104,6 +128,7 @@ const editor = createEditor($('canvas'), {
   onChange: (scene) => {
     clearTimeout(timer);
     pending = scene;
+    showSave('saving');
     timer = setTimeout(flush, 400);
   },
   // The G key: remembered like the menu's switch.
@@ -142,9 +167,13 @@ async function saveNow() {
   if (!pending) return true;
   if (!scenes) return false;
   const scene = pending;
-  if (!(await store(scene))) return false;
+  if (!(await store(scene))) {
+    showSave('unsaved');
+    return false;
+  }
   if (pending === scene) pending = null; // a change made while saving is still waiting
   try { touch(storage, drawings); } catch { /* the list's dates only */ }
+  if (!pending) showSave(conflicted ? 'conflict' : 'saved');
   return !pending;
 }
 // Shows the drawing that is open now (after creating, opening or deleting one).
@@ -169,6 +198,13 @@ async function showActive() {
 // Opens the scene store, moves what older versions kept in localStorage into it, and shows the open drawing.
 (async () => {
   scenes = await openSceneStore((() => { try { return globalThis.indexedDB; } catch { return null; } })(), ls);
+  // No real storage (IndexedDB and localStorage both blocked): warn, persistently, that work lives only in this
+  // tab. `ls` being null means even the drawings list is in a memory map.
+  sessionOnly = scenes.kind === 'memory' || !ls;
+  if (sessionOnly) {
+    $('memory-banner').hidden = false;
+    showSave('session');
+  }
   try { await migrate(storage, scenes, drawings); } catch { /* left for next time; the old copy stays */ }
   try { await recover(storage, scenes, drawings, t('Recovered')); } catch { /* nothing to add */ }
   let stuck = null;
@@ -243,6 +279,10 @@ function renderDrawings() {
     b.className = 'drawer-item drawing-item';
     b.textContent = d.name;
     if (d.id === drawings.active) b.setAttribute('aria-current', 'true');
+    if (conflictIds.has(d.id)) {
+      b.classList.add('drawing-conflict');
+      b.title = t('Kept as a conflict copy because another tab changed the original.');
+    }
     b.addEventListener('click', async () => {
       if (d.id === drawings.active) return closeMenu();
       $('canvas').inert = true;
