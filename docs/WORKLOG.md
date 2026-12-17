@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Close P31
+- **Phase / issue:** P31
+- **What:** Closed P31: its Result and acceptance criteria filled in, STATE's Current/Recently done/Next updated,
+  ROADMAP row set to ✅, CHANGELOG's Unreleased given P31's user-visible Added/Changed/Fixed/Security lines, and
+  THREAT_MODEL's review line dated to note no new entry point (the big-decode fix enforces the already-documented
+  ceiling; the i18n seam substitutes only UI strings via `textContent`).
+- **Why:** The release-readiness work is done and verified, so the project's memory records the state before the
+  owner reviews and pushes.
+- **Rejected:** A CHANGELOG entry per fix (the format wants one grouped set per phase, written from the Result).
+- **Files:** docs/phases/P31-release-readiness.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/THREAT_MODEL.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE 110/150). Full suites this round: `npm test` 97, `npm run test:e2e`
+  52, Semgrep p/default clean, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh` pass, portable build OK
+  (shellcheck not installed on this machine — no shell script changed).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine changes.
+
 ## 2026-12-17 — Phone tool targets, the presentation bar's overflow, and scoped safe-area insets
 - **Phase / issue:** P31
 - **What:** (engine) On phones (≤640px) the tools are ~40px targets; the toolbar scrolls with an edge-fade "more"

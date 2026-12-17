@@ -1,7 +1,7 @@
 # P31 — Release-readiness fixes (usability, a11y, responsive, performance)
 
 - **Stage:** after 2.0 (fixes)
-- **Status:** ⏳ in progress
+- **Status:** ✅ done (on `development`, not yet in a PR)
 - **Issue:** —
 - **Dates:** 2026-12-17 → 2026-12-17
 - **Owner approvals:** 2026-12-17 "audit, fix and get both projects release-ready across usability, accessibility, responsive/mobile and performance" (scoping answer)
@@ -66,18 +66,19 @@ i18n seam:
 - Do not expand the appearance segments (2/3 options) layout — only the language segment wraps.
 
 ## Acceptance criteria
-- [ ] All nine languages are reachable and clickable in the menu at 375/768/1280.
-- [ ] A save-state chip reflects Saving→Saved, Not saved on failure, Session-only in memory fallback, Conflict on
-  a conflict copy, and conflict copies are marked in the list.
-- [ ] Presentation `C` / button clears ink but one more `C` (or Ctrl+Z-equivalent) restores it; the pen disables
-  and announces at the cap.
-- [ ] Undo/redo buttons are disabled at the ends of history.
-- [ ] Tools toolbar is one tab stop with arrow-key roving.
-- [ ] `admit()` cannot push the picture cache over `PICTURE_CEILING` on the big path (unit test).
-- [ ] The service worker serves the cached shell without waiting on the network; navigations are network-first.
-- [ ] `createEditor({ t: map })` translates UI strings; omitting `t` keeps English (unit test).
-- [ ] `npm test`, `npm run test:e2e`, Semgrep p/default and the *Verify* scripts pass; a live 375/768/1280 light
-  and dark check of the changed UI recorded.
+- [x] All nine languages are reachable and clickable in the menu at 375/768/1280 (e2e + live check).
+- [x] A save-state chip reflects Saving→Saved, Not saved on failure, Session-only in memory fallback, Conflict on
+  a conflict copy, and conflict copies are marked in the list (e2e).
+- [x] Presentation `C` / button clears ink but one more `C` restores it; the pen disables and announces at the cap
+  (e2e).
+- [x] Undo/redo buttons are disabled at the ends of history (e2e).
+- [x] Tools toolbar is one tab stop with arrow-key roving (e2e).
+- [x] `admit()` cannot push the picture cache over `PICTURE_CEILING` on the big path (unit test).
+- [x] The service worker serves the cached shell without waiting on the network; navigations are network-first
+  (offline e2e; the SW unit test still passes).
+- [x] `createEditor({ t: map })` translates UI strings; omitting `t` keeps English (e2e).
+- [x] `npm test` (97), `npm run test:e2e` (52), Semgrep p/default clean, the record-check scripts and the portable
+  build pass; a live 375/768/1280 light and dark check of the changed UI recorded (below).
 
 ## Plan
 One commit per finding or small logical group, each with a worklog entry; then `/close-phase`.
@@ -96,9 +97,41 @@ that the save-state indicator makes a failed/conflict save more visible (no cont
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
-- **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #
+- **What was done:** the in-scope items, in ten commits (one logical group each; see WORKLOG 2026-12-17):
+  - UX: wrapping language menu (all nine reachable); a persistent save-state indicator + conflict marks +
+    memory-fallback banner; a note on which export options PDF ignores; recoverable presentation-ink Clear with a
+    pen-cap announce/disable; a library-delete confirm; undo/redo buttons disabled at the ends of history.
+  - A11y: toolbar roving tabindex (Left/Right/Home/End); non-faded presentation-control resting state (fade only
+    the panel); `--control-border`/`--sk-control-border` tokens at ≥3:1 for site and engine fields; dialogs return
+    focus to their opener.
+  - Responsive: ~40px phone tool targets with an edge-fade "more" affordance and the selected tool's name; scoped
+    `env(safe-area-inset-*)` (header/status/banner on the site; toolbar/bottom/present bars in the engine under the
+    opt-in `sk-safe-area` class); `.sk-present` `max-width` + `overflow-x` so it no longer clips at 375px;
+    text-to-diagram dialog `overflow:auto` + sticky actions.
+  - Performance: `admit()` keeps the big-picture decode within `PICTURE_CEILING`; a cache-first / network-first
+    service worker with an `AbortController` timeout.
+  - i18n seam: `createEditor`'s `t` accepts a translator function or a string map (additive, English by default).
+- **How it was tested:** `npm test` 97 (new: the big-decode admit test; the SW vm test gained `AbortController`);
+  `npm run test:e2e` 52 in Chrome (6 new: language menu reachable, save-state chip + memory banner, toolbar roving +
+  disabled undo/redo, the engine i18n seam, recoverable ink Clear + pen cap, library-delete confirm; the phone-
+  overflow test rewritten for 40px scrolling targets); Semgrep p/default clean; `scripts/check-records.sh` and
+  `scripts/test-check-records.sh`; the portable build (499 KB, 12 modules). Live CDP check at 375/768/1280 in light
+  and dark: all nine languages reachable (sized, un-clipped), the save-state chip reaches "Saved" after a change,
+  no bar overflows the viewport; screenshots confirm the language grid, the phone toolbar with the tool-name pill
+  and "Saved" chip, and the disabled redo button in dark mode.
+- **What was left out and why:** the larger changes listed under *Out* above, each deferred as a proposed later
+  phase with its finding id — the accessible off-screen scene model (audit 2.1, owner-accepted P25 gap),
+  scene-diff/patch history and dropping the full-scene clone on change (4.3), resized `createImageBitmap`/
+  `OffscreenCanvas` image insert (4.4), a spatial hit-test index (4.7), PDF streaming to a Blob (4.2), per-language
+  i18n code-splitting (4.6), and import/paste over-limit truncation reporting (1.2, additive, coordinate with
+  Snowlog).
+- **Lessons learned:** a base CSS rule placed after a media-query rule with the same selector silently overrides it
+  (the `.sk-toolname` display bug) — put element defaults before the breakpoints. The "recoverable clear" is one
+  level of undo per *clear* (each clear re-stashes), not a history of strokes; test it as a toggle, not as
+  "drawing drops everything".
+- **Snowlog re-copy:** engine files changed — `js/editor.js` (i18n seam `t` as function|map; toolbar roving;
+  disabled undo/redo; recoverable ink Clear + pen cap + `.sk-toolname`; library-delete confirm), `js/render.js`
+  (`admit` ceiling), `css/sketch.css` (`--sk-control-border`, disabled `.sk-btn`, present-bar resting contrast +
+  overflow, 40px phone targets + `.sk-toolname`, `.sk-safe-area` insets). The i18n seam and `sk-safe-area` are
+  additive; Snowlog can pass its own `t` map and (if its editor is full-viewport) add `sk-safe-area`.
+- **PR:** # (the agent doesn't push; the owner reviews and pushes)

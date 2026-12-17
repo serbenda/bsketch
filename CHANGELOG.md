@@ -7,6 +7,26 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 - **A pen while presenting**, next to the laser pointer: draw on the slide with a finger, a tablet's stylus or the
   mouse (P), and the ink stays until you clear it (C) or the presentation ends. Each slide keeps its own; nothing goes
   into the drawing. With a stylus, the hand resting on the screen doesn't draw. L goes back to the laser.
+- **A save-state indicator** in the header (Saving / Saved / Not saved / Saved as a copy / Session only) that clears
+  only on a successful write, and a persistent banner when the browser gives the app only in-memory storage, so a
+  lost toast never leaves you thinking work was saved ([P31](docs/phases/P31-release-readiness.md)).
+- For embedders (Snowlog): the editor's UI can be localised by passing `createEditor` a translator function or an
+  English→translation string map ([P31](docs/phases/P31-release-readiness.md)).
+
+### Changed
+- **All nine languages are reachable in the menu** (Português, Deutsch, Italiano, 简体中文 and 日本語 were hidden
+  before) ([P31](docs/phases/P31-release-readiness.md)).
+- **Clearing the pen on a slide is now reversible** — press C again to bring the drawing back — and the pen says
+  when a slide is full; removing a library item asks first.
+- **On a phone**: comfortable tool targets with the selected tool's name shown, the presentation bar no longer
+  clipped at narrow widths, and layout that keeps clear of a notch or home indicator.
+- **Accessibility**: the tools toolbar is one tab stop with arrow-key navigation; undo/redo disable at the ends of
+  history; presentation controls and input borders meet contrast; closing a dialog returns focus to the control
+  that opened it.
+- The service worker serves the stored app at once (cache-first), checking the network only for the page, so a slow
+  or captive link no longer delays start-up.
+- The export menu says which options apply to PNG and SVG only (PDF always exports every frame on a solid
+  background).
 
 ### Fixed
 - **Nothing is cut when a drawing opens again**: a change that would pass what a drawing can hold (20,000 elements,
@@ -33,6 +53,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   one over 50 megapixels is refused before decoding; decodes start only within a hard pixel ceiling, and a picture whose header claims more than that ceiling
   is never decoded (a grey box), exports decode
   one picture at a time, and an editor that closes forgets its pictures.
+- A picture over 50 megapixels can no longer push the decoded-picture cache over its memory ceiling when the cache
+  is already near full ([P31](docs/phases/P31-release-readiness.md)).
 
 ## [2.0.0] - 2026-12-02
 ### Added
