@@ -16,6 +16,28 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Plan P31: release-readiness fixes (usability, a11y, responsive, performance)
+- **Phase / issue:** P31
+- **What:** Added `docs/phases/P31-release-readiness.md` and the ROADMAP row for it. Plans the quick wins of the
+  2026-12-17 audit (`audit_bsketch_ux.md`): reachable language menu, a persistent save-state indicator and a
+  memory-fallback banner, PDF-aware export options, recoverable presentation-ink clear, a library-delete undo,
+  disabled undo/redo buttons, toolbar roving tabindex, a non-faded presentation-control resting state, control
+  borders at ≥3:1, dialog focus restore, phone tool targets and safe-area insets, the present bar's overflow, the
+  text-to-diagram dialog's scroll, a bounded big-picture decode, a cache-first service worker, and the additive
+  engine i18n seam Snowlog needs. Records the owner's scoping approval and the larger changes deferred as later
+  phases.
+- **Why:** The release audit found blockers (five languages unreachable, no durable save state, 28px phone
+  targets, a decode that can pass the picture ceiling) that must be fixed before the next 2.x release, and Snowlog
+  needs the engine i18n seam to localise the embedded editor.
+- **Rejected:** Doing the larger engine changes now (accessible scene model, patch history, resized image insert,
+  spatial hit-test, PDF streaming, i18n code-splitting): each is its own phase and touches hot or frozen paths;
+  listed as deferred follow-ups instead.
+- **Files:** docs/phases/P31-release-readiness.md, docs/ROADMAP.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (docs only); baseline `npm test` 96 and `npm run test:e2e` 46 green
+  before any code change.
+- **Pending:** implement and test the in-scope items in logical groups; then close the phase.
+
 ## 2026-12-10 — The decode ceiling's records say what was tested and what is refused
 - **Phase / issue:** P30 follow-up (review of commit 00dba50)
 - **What:** P30's *How it was tested* adds the follow-up's counts (`npm test` 96, e2e 46); CHANGELOG's *Security*

@@ -104,3 +104,4 @@ today opens tomorrow. After 2.0 only fixes and small improvements (2.0.x, 2.x).
 | Phase | What | Who | Status |
 |---|---|---|---|
 | P30 | [Fixes from the Codex audit of `development`: the format's limits kept while drawing, failed and concurrent saves that never lose work, bounded memory for undo and pictures, duplicate ids, tests for the pen](phases/P30-audit-fixes.md) | Agent | ✅ |
+| P31 | [Release-readiness fixes from the 2026-12-17 audit: reachable language menu, a persistent save-state indicator and memory-fallback banner, recoverable presentation-ink clear, phone tool targets and safe-area insets, bounded big-picture decode, a cache-first service worker, and the additive engine i18n seam for Snowlog](phases/P31-release-readiness.md) | Agent | ⏳ |
