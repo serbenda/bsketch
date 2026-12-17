@@ -272,6 +272,8 @@ test('the side menu: appearance, canvas background and keyboard use', { skip }, 
     assert.equal(await page.eval('document.getElementById("background-note").hidden'), false, 'the note about the inverted canvas');
     await page.press('Escape');
     await page.waitFor('!document.getElementById("menu").open');
+    // Focus returns to the control that opened the menu (not the canvas).
+    assert.equal(await page.eval('document.activeElement.id'), 'menu-button', 'focus returns to the opener');
 
     // Light, on a dark system: the canvas is not inverted, and it stays so after a reload.
     await page.click('#menu-button');
@@ -290,6 +292,8 @@ test('the side menu: appearance, canvas background and keyboard use', { skip }, 
     assert.equal(s.background, '#e7f5ff');
     await page.press('Escape');
     await page.waitFor('!document.getElementById("menu").open');
+    // Closing the menu no longer forces focus onto the canvas; a keyboard user moves to it to undo.
+    await page.eval('document.querySelector(".sk-editor").focus()');
     await page.press('z', { ctrl: true });
     s = await scene(page);
     assert.equal(s.background, '#ffffff', 'undone');
@@ -635,14 +639,18 @@ test('opens offline once it has loaded', { skip }, async () => {
   }
 });
 
-test('on a phone nothing overflows the screen', { skip }, async () => {
+test('on a phone the bars stay on screen and the tools are a comfortable size', { skip }, async () => {
   const page = await browser.newPage({ width: 390, height: 844, mobile: true });
   try {
     await open(page);
+    // No bar overflows the viewport (the toolbar scrolls inside its own box; it must not spill off the screen).
     const overflow = await page.eval('[...document.querySelectorAll(".sk-toolbar, .header, .sk-bottom")].map((e) => e.getBoundingClientRect()).some((r) => r.right > innerWidth + 1 || r.left < -1)');
-    assert.equal(overflow, false);
-    const hiddenTools = await page.eval('(() => { const t = document.querySelector(".sk-toolbar"); return t.scrollWidth > t.clientWidth + 1; })()');
-    assert.equal(hiddenTools, false, 'all tools fit without scrolling');
+    assert.equal(overflow, false, 'nothing spills off the screen');
+    // Tool buttons are a comfortable ~40 px touch target (they scroll rather than shrink to fit).
+    const size = await page.eval('(() => { const b = document.querySelector(".sk-toolbar .sk-btn"); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()');
+    assert.ok(size.w >= 40 && size.h >= 40, `tool targets are ~40px (got ${size.w}x${size.h})`);
+    // The selected tool's name is shown (the toolbar scrolls, so the active tool stays identifiable).
+    assert.ok(await page.eval('(() => { const n = document.querySelector(".sk-toolname"); return n && getComputedStyle(n).display !== "none" && n.textContent.length > 0; })()'), 'the selected tool name is visible');
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
@@ -1418,11 +1426,18 @@ test('a drawing that stopped the page while being shown is not opened again on t
     assert.notEqual(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active'), before, 'a new drawing is open');
     assert.match(await page.eval('document.getElementById("status").textContent'), /could not be shown/);
     await page.waitFor('localStorage.getItem("sketch.showing") === null', 5000);
-    // An ordinary start leaves nothing behind, nor does reloading before the first paint.
-    await page.eval('location.reload()');
+    // An ordinary start leaves nothing behind: a reload does not spawn another drawing.
     await page.reload();
     await page.waitFor('!!document.querySelector(".sk-canvas") && !document.getElementById("canvas").inert');
-    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2);
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2, 'a reload adds no drawing');
+    // Reloading before the first paint is not a crash either: pagehide clears the "showing" mark on any reload, so
+    // a drawing marked as being shown, then reloaded, is not reopened as a crash. (Set the mark from this page, so
+    // this page's pagehide is the one that clears it — unlike the crash case above, set from another page.)
+    await page.eval('localStorage.setItem("sketch.showing", JSON.parse(localStorage.getItem("sketch.drawings")).active)');
+    await page.reload();
+    await page.waitFor('!!document.querySelector(".sk-canvas") && !document.getElementById("canvas").inert');
+    assert.equal(await page.eval('localStorage.getItem("sketch.showing")'), null, 'the reload cleared the showing mark (pagehide)');
+    assert.equal(await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).list.length'), 2, 'still no extra drawing');
     // (The picture page's favicon.ico isn't there: that 404 isn't bsketch's.)
     assert.deepEqual(page.errors.filter((e) => !/status of 404/.test(e)), []);
   } finally {
@@ -1570,6 +1585,16 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     const copy = list.find((d) => d.id !== id);
     assert.match(copy.name, /conflict copy/);
     assert.deepEqual(JSON.parse(await stored(a, copy.id)).elements.map((e) => e.type), ['ellipse'], 'A\'s version is the copy');
+    // The persistent save-state indicator shows the conflict, and the copy is marked in the drawings list.
+    assert.equal(await a.eval('document.getElementById("save-state").dataset.state'), 'conflict');
+    assert.match(await a.eval(`(() => { const el = document.querySelector('.drawing-conflict'); return el ? el.textContent : ''; })()`), /conflict copy/);
+    // Save state is per drawing, not global: opening the original (not the copy) must not keep reading "conflict".
+    await a.eval(`[...document.querySelectorAll('#drawings button')].find((btn) => !btn.classList.contains('drawing-conflict') && btn.getAttribute('aria-current') !== 'true').click()`);
+    assert.equal(await a.waitFor('document.getElementById("save-state").dataset.state === "saved" ? "saved" : false', 10000), 'saved', 'the original shows Saved, not the copy\'s conflict');
+    // Back to the copy to continue the rest of the test.
+    await a.eval(`[...document.querySelectorAll('#drawings button.drawing-conflict')][0].click()`);
+    await a.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).active !== ' + JSON.stringify(id));
+    await a.eval('document.querySelector(".sk-editor").focus()');
     // A goes on in its copy, B in the original: no more copies.
     await a.press('r');
     await a.drag(atA(100, 100), atA(200, 150));
@@ -1713,6 +1738,172 @@ test('an editor that is destroyed leaves no listener on the document', { skip },
   }
 });
 
+// P31: the tools toolbar is one tab stop with arrow-key roving, and the undo/redo buttons disable at the ends of
+// history.
+test('toolbar roving tabindex, and undo/redo disable at the ends of history', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // Exactly one toolbar button is in the tab order; the rest are reached with the arrow keys.
+    const tabstops = () => page.eval('[...document.querySelectorAll(".sk-toolbar button")].filter((b) => b.tabIndex === 0).length');
+    assert.equal(await tabstops(), 1, 'one tab stop');
+    const order = await page.eval('[...document.querySelectorAll(".sk-toolbar button")].map((b) => b.getAttribute("aria-label"))');
+    // Focus the current tab stop and move right: focus and the single tab stop follow.
+    await page.eval('document.querySelector(".sk-toolbar button[tabindex=\\"0\\"]").focus()');
+    const start = await page.eval('document.activeElement.getAttribute("aria-label")');
+    await page.press('ArrowRight');
+    const afterRight = await page.eval('document.activeElement.getAttribute("aria-label")');
+    assert.equal(afterRight, order[(order.indexOf(start) + 1) % order.length], 'Right moves to the next tool');
+    assert.equal(await tabstops(), 1, 'still one tab stop after moving');
+    assert.equal(await page.eval('document.activeElement.tabIndex'), 0, 'the focused tool is the tab stop');
+    await page.press('Home');
+    assert.equal(await page.eval('document.activeElement.getAttribute("aria-label")'), order[0], 'Home goes to the first');
+    await page.press('End');
+    assert.equal(await page.eval('document.activeElement.getAttribute("aria-label")'), order[order.length - 1], 'End goes to the last');
+
+    // Undo/redo disabled state tracks history depth.
+    const state = () => page.eval('(() => { const b = (l) => document.querySelector(`.sk-bottom button[aria-label="${l}"]`); return { undo: b("Undo").disabled, redo: b("Redo").disabled }; })()');
+    assert.deepEqual(await state(), { undo: true, redo: true }, 'nothing to undo or redo at the start');
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-40, -40), at(40, 40));
+    assert.deepEqual(await state(), { undo: false, redo: true }, 'a drawn shape can be undone');
+    await page.press('z', { ctrl: true });
+    assert.deepEqual(await state(), { undo: true, redo: false }, 'undone: nothing left to undo, something to redo');
+    await page.press('y', { ctrl: true });
+    assert.deepEqual(await state(), { undo: false, redo: true }, 'redone');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: the engine i18n seam. An embedder (Snowlog) can pass createEditor a translator function or a string map to
+// localise the editor's UI strings; with nothing passed the UI stays English.
+test('the editor i18n seam: a translator function or a string map, English by default', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const label = (ed, name) => ed.root.querySelector('.sk-toolbar button[aria-label=' + JSON.stringify(name) + ']');
+      const make = (opts) => {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+        document.body.append(box);
+        const ed = createEditor(box, opts);
+        return { ed, box };
+      };
+      const out = {};
+      // Default: English.
+      let m = make({});
+      out.defaultAria = label(m.ed, 'Rectangle').getAttribute('aria-label');
+      out.defaultTitle = label(m.ed, 'Rectangle').title;
+      m.ed.destroy(); m.box.remove();
+      // A string map.
+      m = make({ t: { Rectangle: 'Rechteck', Ellipse: 'Ellipse-DE' } });
+      out.mapAria = label(m.ed, 'Rechteck') ? label(m.ed, 'Rechteck').getAttribute('aria-label') : null;
+      out.mapTitle = label(m.ed, 'Rechteck') ? label(m.ed, 'Rechteck').title : null;
+      // A string the map does not list falls back to English.
+      out.mapFallback = !!label(m.ed, 'Diamond');
+      m.ed.destroy(); m.box.remove();
+      // A translator function.
+      m = make({ t: (s) => (s === 'Rectangle' ? 'FN-Rect' : s) });
+      out.fnAria = label(m.ed, 'FN-Rect') ? label(m.ed, 'FN-Rect').getAttribute('aria-label') : null;
+      m.ed.destroy(); m.box.remove();
+      return out;
+    })()`);
+    assert.equal(r.defaultAria, 'Rectangle', 'English by default');
+    assert.match(r.defaultTitle, /^Rectangle \(R\)$/, 'the English title with its shortcut');
+    assert.equal(r.mapAria, 'Rechteck', 'a string map translates the aria-label');
+    assert.match(r.mapTitle, /^Rechteck \(R\)$/, 'and the title');
+    assert.ok(r.mapFallback, 'a string not in the map stays English (Diamond)');
+    assert.equal(r.fnAria, 'FN-Rect', 'a translator function translates too');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: removing a library item asks first (it used to vanish on one click of the small ✕).
+test('removing a library item asks for confirmation', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-60, -40), at(60, 40)); // a shape, left selected
+    await page.press('L', { shift: true });
+    await page.waitFor('!document.querySelector(".sk-library").hidden');
+    await page.click('.sk-library .sk-textbtn'); // Add
+    await page.waitFor('document.querySelectorAll(".sk-libitem").length === 1');
+    // Declining the confirm keeps the item.
+    await page.eval('window.confirm = () => false');
+    await page.click('.sk-libdel');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await page.eval('document.querySelectorAll(".sk-libitem").length'), 1, 'still there after declining');
+    // Accepting removes it.
+    await page.eval('window.confirm = () => true');
+    await page.click('.sk-libdel');
+    await page.waitFor('document.querySelectorAll(".sk-libitem").length === 0');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: Clear on a presentation slide is recoverable (one more C brings the ink back), and the pen disables and
+// announces at the 20,000-point cap.
+test('presentation ink: Clear is recoverable, and the pen disables at the cap', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const atDraw = await screen(page);
+    // A shape, so the slide has bounds to fit.
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(atDraw(-200, -120), atDraw(200, 120));
+    await page.press('Escape');
+    await page.press('P', { shift: true });
+    await page.waitFor('document.querySelector(".sk-editor").classList.contains("sk-presenting")');
+    await page.press('p'); // the pen
+    const at = await screen(page); // the canvas may have resized entering presentation
+    const red = async (x, y) => {
+      const [r, g, b] = await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.querySelector('.sk-canvas'); const r = c.getBoundingClientRect(); const k = c.width / r.width; const p = c.getContext('2d').getImageData(Math.round((r.width/2 + ${x}) * k), Math.round((r.height/2 + ${y}) * k), 1, 1).data; done([p[0], p[1], p[2]]); })))`);
+      return r > 180 && g < 110 && b < 110;
+    };
+    await page.drag(at(-150, 0), at(150, 0)); // a pen stroke across the middle
+    assert.ok(await red(0, 0), 'the pen draws');
+    await page.press('c');
+    assert.ok(!(await red(0, 0)), 'C clears the slide');
+    await page.press('c');
+    assert.ok(await red(0, 0), 'C again brings the drawing back');
+
+    // The cap: a coalesced batch of 20,000 points fills the slide; the pen button disables and says so.
+    await page.eval(`(() => { document.querySelector('.sk-canvas').addEventListener('pointerdown', (e) => { window.__pid = e.pointerId; }, true); return true; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at(-150, -60).x, y: at(-150, -60).y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at(-150, -60).x, y: at(-150, -60).y, button: 'left', buttons: 1, clickCount: 1 });
+    await page.eval(`(() => {
+      const c = document.querySelector('.sk-canvas');
+      const batch = [];
+      for (let i = 0; i < 20010; i++) batch.push(new PointerEvent('pointermove', { pointerId: window.__pid, clientX: ${at(-150, -60).x} + i / 200, clientY: ${at(-150, -60).y}, buttons: 1 }));
+      c.dispatchEvent(new PointerEvent('pointermove', { pointerId: window.__pid, clientX: ${at(150, -60).x}, clientY: ${at(-150, -60).y}, buttons: 1, bubbles: true, coalescedEvents: batch }));
+      return true;
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at(150, -60).x, y: at(-150, -60).y, button: 'left', buttons: 0, clickCount: 1 });
+    assert.equal(await page.eval(`document.querySelector('.sk-present button[aria-label="Pen: draw on the slide"]').disabled`), true, 'the pen disables at the cap');
+    assert.match(await page.eval('document.querySelector(".sk-editor .sk-sr[aria-live]").textContent'), /full/i, 'and it says the slide is full');
+    await page.press('c'); // clear frees room
+    assert.equal(await page.eval(`document.querySelector('.sk-present button[aria-label="Pen: draw on the slide"]').disabled`), false, 'clearing re-enables the pen');
+    await page.press('Escape');
+    assert.deepEqual(page.errors.filter((e) => !e.includes('willReadFrequently')), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the presentation pen with a stylus: touches ignored after it, the cap inside a coalesced batch, pointercancel, slides', { skip }, async () => {
   const page = await browser.newPage();
   try {
@@ -1849,5 +2040,190 @@ test('a picture taken out by undo, or refused, is not kept in the drawing; redo 
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
+  }
+});
+
+// P31 (adversarial): an editor's destroy() (and setScene()) must forget every picture the editor still holds — the
+// current scene's AND the undo history's — so a picture that was deleted (moved to history) or that belonged to a
+// drawing switched away from is released from the global picture cache instead of retained for the document's life.
+test('destroy and setScene forget the pictures the editor holds, releasing the cache', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const r = await page.eval(`(async () => {
+      const { createEditor } = await import('./js/editor.js');
+      const R = await import('./js/render.js');
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
+      const raf = () => new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+      const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
+      const waitDecoded = async () => { for (let i = 0; i < 50; i++) { if (R.pictureCache().pixels > 0) return true; await sleep(20); } return false; };
+      async function run(removeIt) {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+        document.body.append(box);
+        const ed = createEditor(box);
+        await ed.insertImage(new File([blob], 'a.png', { type: 'image/png' }));
+        await raf();
+        const decoded = await waitDecoded(); // the picture is now decoded in the global cache
+        removeIt(ed);
+        ed.destroy();
+        box.remove();
+        await raf();
+        return { decoded, after: R.pictureCache().pixels };
+      }
+      const out = {};
+      // Deleted (Ctrl+A, Delete): the picture moves into the undo history, not the current scene.
+      out.deleted = await run((ed) => {
+        ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }));
+        ed.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      });
+      // Replaced via setScene(): the old scene and its history (with the picture) are gone.
+      out.replaced = await run((ed) => ed.setScene({ type: 'sketch', version: 1, background: '#ffffff', elements: [] }));
+      return out;
+    })()`);
+    assert.equal(r.deleted.decoded, true, 'the inserted picture was decoded into the cache');
+    assert.equal(r.deleted.after, 0, 'delete + destroy releases it (not retained for the document lifetime)');
+    assert.equal(r.replaced.decoded, true, 'decoded again in the second round');
+    assert.equal(r.replaced.after, 0, 'setScene + destroy releases it');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: the save-state indicator and the memory-fallback banner. When the browser blocks both IndexedDB and
+// localStorage the app keeps drawings only in memory; it must say so, persistently, instead of pretending saves
+// worked. The indicator must also move Saving → Saved on a normal save.
+test('the save-state indicator, and a persistent banner when storage is only in memory', { skip }, async () => {
+  // A normal load: Saving while a change is in flight, Saved once it is stored.
+  const ok = await browser.newPage();
+  try {
+    await open(ok);
+    assert.equal(await ok.eval('document.getElementById("memory-banner").hidden'), true, 'no banner with real storage');
+    const at = await screen(ok);
+    await ok.eval('document.querySelector(".sk-editor").focus()');
+    await ok.press('r');
+    await ok.drag(at(-40, -40), at(40, 40));
+    assert.equal(await ok.waitFor('document.getElementById("save-state").dataset.state === "saved" ? "saved" : false', 15000), 'saved');
+    assert.deepEqual(ok.errors, []);
+  } finally {
+    await ok.close();
+  }
+  // No storage at all: indexedDB and localStorage both throw on access, so the app uses an in-memory store.
+  const mem = await browser.newPage({ initScript: `
+    Object.defineProperty(window, 'indexedDB', { configurable: true, get() { throw new Error('blocked'); } });
+    Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  ` });
+  try {
+    await mem.goto(base);
+    await mem.waitFor('!!document.querySelector(".sk-canvas")');
+    await mem.waitFor('!document.getElementById("memory-banner").hidden');
+    assert.equal(await mem.eval('document.getElementById("save-state").dataset.state'), 'session');
+    // Drawing still works, and the state never flips to "saved" (nothing is truly kept).
+    const at = await screen(mem);
+    await mem.eval('document.querySelector(".sk-editor").focus()');
+    await mem.press('r');
+    await mem.drag(at(-40, -40), at(40, 40));
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(await mem.eval('document.getElementById("save-state").dataset.state'), 'session', 'still session-only after a change');
+    assert.deepEqual(mem.errors, []);
+  } finally {
+    await mem.close();
+  }
+});
+
+// P31 (adversarial): the save state is per drawing, so deleting a drawing while its save is still pending must not
+// strand the indicator at "Saving…" on the replacement drawing.
+test('deleting a drawing mid-edit does not strand the save indicator at "Saving…"', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.eval('window.confirm = () => true');
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.press('r');
+    await page.drag(at(-40, -40), at(40, 40)); // a change → the chip reads "Saving…"
+    assert.equal(await page.eval('document.getElementById("save-state").dataset.state'), 'saving');
+    // Delete the drawing before the 400 ms debounce flush completes.
+    await page.click('#menu-button');
+    await page.click('#delete');
+    await page.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 1 && !document.getElementById("canvas").inert');
+    // The replacement drawing is empty and freshly loaded: the indicator reflects it, not the deleted one.
+    const state = await page.eval('document.getElementById("save-state").dataset.state');
+    assert.notEqual(state, 'saving', `the replacement is not stranded at "Saving…" (got "${state}")`);
+    assert.equal((await scene(page) || { elements: [] }).elements.length, 0, 'the replacement is empty');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31 (adversarial): all dialogs shared one opener variable, so Help / Text-to-diagram opened from the menu lost
+// their opener (the menu's async close handler cleared it) and closing them fell back to the canvas. Each dialog
+// must return focus to the menu button it was opened from.
+test('Help and Text-to-diagram opened from the menu return focus to the menu button', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    for (const [trigger, dialogId] of [['#help', 'help-dialog'], ['#text-diagram', 'td-dialog']]) {
+      // A real opener: focus the menu button and open the menu with the keyboard.
+      await page.eval('document.getElementById("menu-button").focus()');
+      await page.press('Enter');
+      await page.waitFor('document.getElementById("menu").open');
+      await page.click(trigger);
+      await page.waitFor(`document.getElementById("${dialogId}").open`);
+      await page.press('Escape');
+      await page.waitFor(`!document.getElementById("${dialogId}").open`);
+      assert.equal(await page.eval('document.activeElement.id'), 'menu-button', `${dialogId} returns focus to the menu button`);
+    }
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+// P31: the language menu grew to nine options; before this phase five were clipped behind overflow:hidden and
+// could not be reached. Each option's label must be laid out (a non-zero box) and inside the drawer at every
+// viewport, so a user can switch to any language.
+test('every language in the menu is reachable at phone, tablet and desktop widths', { skip }, async () => {
+  for (const [width, height, mobile] of [[375, 812, true], [768, 1024, false], [1280, 800, false]]) {
+    const page = await browser.newPage({ width, height, mobile });
+    try {
+      await open(page);
+      await page.click('#menu-button');
+      await page.waitFor('document.getElementById("menu").open');
+      // The drawer scrolls, so each label is scrolled into view before the clickability check (the bug being
+      // tested was horizontal clipping of the labels, not scroll position).
+      const report = await page.eval(`(() => {
+        const seg = document.querySelector('.drawer-seg-wrap');
+        const segBox = seg.getBoundingClientRect();
+        return [...document.querySelectorAll('input[name="lang"]')].map((input) => {
+          const label = input.closest('label');
+          label.scrollIntoView({ block: 'center' });
+          const r = label.getBoundingClientRect();
+          const cx = (r.left + r.right) / 2;
+          const cy = (r.top + r.bottom) / 2;
+          return {
+            value: input.value,
+            sized: r.width > 0 && r.height > 0,
+            // Not clipped horizontally: the label stays within the language segment's own box.
+            inside: r.left >= segBox.left - 0.5 && r.right <= segBox.right + 0.5,
+            // The point the user would click lands on this label (or its radio), not under a sibling.
+            onTop: label.contains(document.elementFromPoint(cx, cy)),
+          };
+        });
+      })()`);
+      assert.equal(report.length, 9, `${width}: nine languages`);
+      for (const l of report) {
+        assert.ok(l.sized, `${width}: "${l.value}" has a box`);
+        assert.ok(l.inside, `${width}: "${l.value}" is inside the drawer`);
+        assert.ok(l.onTop, `${width}: "${l.value}" is clickable (on top at its center)`);
+      }
+      assert.deepEqual(page.errors, []);
+    } finally {
+      await page.close();
+    }
   }
 });

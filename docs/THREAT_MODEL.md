@@ -3,7 +3,9 @@
 > What we protect, from whom, where the attacks come in and what stops them. `security-reviewer` checks each
 > change against it. A threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-12-07 (P30)
+Last reviewed: 2026-12-17 (P31: no new entry point, dependency or network access; the big-picture decode now
+enforces the pixel ceiling the denial-of-service row already describes; the engine i18n seam substitutes only UI
+strings via `textContent`, adding no untrusted-data path)
 
 ## What we protect (assets)
 | Asset | Why it matters | Sensitive? |

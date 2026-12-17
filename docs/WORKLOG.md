@@ -16,6 +16,399 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Close P31
+- **Phase / issue:** P31
+- **What:** Closed P31: its Result and acceptance criteria filled in, STATE's Current/Recently done/Next updated,
+  ROADMAP row set to ✅, CHANGELOG's Unreleased given P31's user-visible Added/Changed/Fixed/Security lines, and
+  THREAT_MODEL's review line dated to note no new entry point (the big-decode fix enforces the already-documented
+  ceiling; the i18n seam substitutes only UI strings via `textContent`).
+- **Why:** The release-readiness work is done and verified, so the project's memory records the state before the
+  owner reviews and pushes.
+- **Rejected:** A CHANGELOG entry per fix (the format wants one grouped set per phase, written from the Result).
+- **Files:** docs/phases/P31-release-readiness.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/THREAT_MODEL.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE 110/150). Full suites this round: `npm test` 97, `npm run test:e2e`
+  52, Semgrep p/default clean, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh` pass, portable build OK
+  (shellcheck not installed on this machine — no shell script changed).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine changes.
+
+## 2026-12-17 — Phone tool targets, the presentation bar's overflow, and scoped safe-area insets
+- **Phase / issue:** P31
+- **What:** (engine) On phones (≤640px) the tools are ~40px targets; the toolbar scrolls with an edge-fade "more"
+  affordance, and a new `.sk-toolname` pill shows the selected tool (set in `setTool`). The presentation bar gets
+  `max-width: calc(100% - 12px)` and `overflow-x:auto` so it no longer clips at 375px. Edge-anchored bars take
+  `env(safe-area-inset-*)` only under a `sk-safe-area` class that a full-viewport host opts into (the site adds it
+  via `editor.root.classList.add`); an embedded editor keeps plain offsets. Documented in ARCHITECTURE.
+- **Why:** 28px targets packed tight invited wrong taps and the last tools sat off-edge with no affordance; the
+  377px-wide present bar was clipped 2.5px each side at 375px; `viewport-fit=cover` with fixed offsets let a notch
+  or home indicator cover the engine's bars in a standalone PWA.
+- **Rejected:** A full pop-up "more" menu (new DOM/focus state for a Medium finding; a scrolling bar with an edge
+  fade and the tool-name pill is the audit's "or add a scroll affordance" and is lower-risk for Snowlog to
+  re-copy); applying safe-area unconditionally (would over-pad an embedded editor, which the audit warns against).
+- **Files:** css/sketch.css, js/editor.js, js/app.js, docs/ARCHITECTURE.md, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the rewritten "on a phone the bars stay on screen and the tools are a comfortable size"
+  (no bar spills off; ~40px targets; the tool-name pill shows) at 390px; the language-menu and present-bar flows at
+  375/768/1280 still pass; `npm test` 97. 768/1280 unchanged (the mobile rules are scoped to ≤640px).
+- **Pending:** close the phase; engine changes Snowlog re-copies (editor.js, sketch.css).
+
+## 2026-12-17 — Recoverable presentation-ink Clear, pen cap, and a library-delete confirm
+- **Phase / issue:** P31
+- **What:** (engine) Clearing a slide's pen ink (C / button) now stashes it per slide, so pressing C again while
+  the slide is empty brings it back; drawing new ink drops the previous stash. At the 20,000-point cap the pen
+  button disables (`disabled` + `aria-disabled`) and the status announces the slide is full, re-enabling when the
+  slide is cleared or changed. Removing a library item now asks via `confirm` first (guarded for embedders without
+  it). New strings in all eight languages.
+- **Why:** A stray C or button tap wiped a slide's ink with no way back, and the pen silently stopped at the cap;
+  the library's small ✕ removed a saved piece for good on one click, unlike deleting a drawing, which confirms.
+- **Rejected:** An undo *toast* for the library (the engine has no actionable toast; a confirm matches the
+  existing destructive-delete pattern and is reversible); disabling the pen *key* at the cap too (the key still
+  selects the tool; the cap check and announce cover the rest).
+- **Files:** js/editor.js, js/i18n.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "presentation ink: Clear is recoverable…" (C clears, C restores, cap
+  disables the pen and says "full", clearing re-enables) and "removing a library item asks for confirmation"
+  (declining keeps it, accepting removes it); the existing stylus pen test still passes; `npm test` 97.
+- **Pending:** the rest of P31; engine changes Snowlog re-copies (editor.js).
+
+## 2026-12-17 — Toolbar roving tabindex; disabled undo/redo; presentation and control contrast
+- **Phase / issue:** P31
+- **What:** (engine) The tools toolbar is now a single tab stop with roving `tabindex` and Left/Right/Home/End
+  navigation; the selected tool is the tab stop. Undo/redo buttons disable (`disabled` + `aria-disabled`) at the
+  ends of history, synced in `syncPanel`. The presentation bar keeps its controls fully opaque and fades only a
+  translucent background panel (solid on hover/focus) so the icons meet ≥3:1 at rest instead of ~2.2:1. A new
+  `--sk-control-border` token (≥3:1) is used by the search box and the frame name/notes fields; a disabled
+  `.sk-btn` is dimmed with no hover feedback.
+- **Why:** The `role="toolbar"` had thirteen tab stops with no arrow-key roving; undo/redo always looked enabled
+  even when they did nothing; the presentation controls sat at opacity 0.35 (icons ~2.2:1, under WCAG 2.2's 3:1
+  for controls), faded until focus landed inside; input borders at `--sk-border` were ~1.3:1.
+- **Rejected:** Keeping the controls focusable when disabled with only `aria-disabled` (undo/redo are safe to drop
+  from the tab order); fading the whole present bar at a higher opacity (fading only the panel keeps the icons at
+  full contrast, which the audit asks for).
+- **Files:** js/editor.js, css/sketch.css
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "toolbar roving tabindex, and undo/redo disable…" (one tab stop, arrows
+  move focus and the tab stop, Home/End, undo/redo disabled state) and the existing "everything with the keyboard"
+  (Enter on a focused toolbar button still presses it); `npm test` 97. Contrast checked visually at close.
+- **Pending:** the rest of P31; these are engine changes Snowlog re-copies (editor.js, sketch.css).
+
+## 2026-12-17 — Engine i18n seam: createEditor's `t` accepts a function or a string map
+- **Phase / issue:** P31
+- **What:** `createEditor`'s `t` option now accepts either a translator function `(english) => translated` or a
+  plain string map `{ english: translated }` (normalised to a lookup with English fallback at the top of the
+  factory). Omitting `t` keeps the current English default — no behaviour change. Documented in ARCHITECTURE's
+  embedder contract and the editor's doc comment. New e2e test covers function, map, map-fallback and default.
+- **Why:** Snowlog embeds the editor and needs to localise its UI strings (tool names, help, status, SR labels)
+  with its own translations; before, `t` had to be a function, so an embedder with a dictionary object had to wrap
+  it. Making the seam additive lets Snowlog pass a map directly.
+- **Rejected:** A separate `createSketch` factory (there is only `createEditor`; the seam belongs on it); changing
+  the default from English (would break every current caller).
+- **Files:** js/editor.js, docs/ARCHITECTURE.md, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "the editor i18n seam" (map and function translate the toolbar labels,
+  unlisted strings stay English, default is English), pass.
+- **Pending:** the rest of P31; Snowlog re-copies editor.js and can now pass its own `t` map.
+
+## 2026-12-17 — The big-picture decode stays within the picture-cache ceiling
+- **Phase / issue:** P31
+- **What:** `admit()` in `js/render.js` now requires `cachedPixels + px <= PICTURE_CEILING` on both paths; a
+  picture over 50 MP (the "big" path) starts only while it fits and no other big decode is under way. Unit test:
+  seven recent 36 MP pictures fill the cache near the ceiling, then a 64 MP picture is refused and the cache never
+  passes the ceiling. Also folds in the service-worker follow-up: the no-hit cache-first write runs under
+  `ev.waitUntil`, and the sw.js vm unit test gets `AbortController` in its context.
+- **Why:** On the big path `admit()` checked only `!bigDecode`, not the pixel budget, so when the cache was
+  already near the ~1 GiB ceiling one >50 MP decode could push it over before the top guard blocked the next —
+  enough to crash a memory-constrained tab.
+- **Rejected:** Evicting recent pictures to make room for a big decode (recent ones are on screen; refusing the
+  big decode, as the normal path already does, is the documented contract in THREAT_MODEL).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` 15 pass (new big-decode test; existing picture-cache and
+  service-worker tests still pass).
+- **Pending:** the rest of P31; this is an engine change Snowlog re-copies (render.js).
+
+## 2026-12-17 — Service worker: cache-first shell, network-first navigations, aborted timeout
+- **Phase / issue:** P31
+- **What:** `sw.js` now serves the versioned shell (modules, CSS, font, icon) cache-first with a background
+  revalidate (stale-while-revalidate), and only navigations are network-first (cached page as fallback). The 5s
+  timeout is a real `AbortController` (`fetchWithTimeout`), not an ignored race promise, so a slow/captive link no
+  longer holds a fetch open. VERSION kept at `sketch-v28` (the cached file list is unchanged).
+- **Why:** The old handler was network-first for every asset with an un-aborted 5s timeout, so on a slow or
+  captive link a local-first offline app waited up to 5s per cached module before falling back — modules that are
+  already stored and never change within a version.
+- **Rejected:** Bumping VERSION (the instruction says bump only when the cached file list changes; it did not);
+  cache-first for navigations too (a deploy must be picked up, so navigations stay network-first).
+- **Files:** sw.js
+- **Commits:** 272147d, and the follow-up in the big-decode commit below (the no-hit cache-first write must run
+  under `ev.waitUntil`, and the sw.js vm unit test needed `AbortController` in its context).
+- **Tested:** `node --test` the "opens offline once it has loaded" e2e (second load through the worker, server
+  down, reload and a fresh address all serve the cached shell and font), pass; the sw.js vm unit test
+  ("the copy it keeps…") pass after the follow-up.
+- **Pending:** the rest of P31.
+
+## 2026-12-17 — Dialogs return focus to their opener; td-dialog scrolls; site safe-area insets
+- **Phase / issue:** P31
+- **What:** The menu, help and text-to-diagram dialogs now restore focus to the control that opened them
+  (`rememberOpener`/`restoreOpener`) instead of forcing `editor.focus()` on cancel/close; inserting a diagram
+  still focuses the canvas (it starts canvas editing). The drawing-switch flow closes the menu before showing the
+  drawing so the order is right. The text-to-diagram dialog gets `overflow:auto` with a sticky action row so its
+  buttons stay reachable on a short/landscape phone. The header, memory banner and status line respect
+  `env(safe-area-inset-*)` so a notch or home indicator can't cover them in a standalone PWA.
+- **Why:** Cancelling a dialog dumped keyboard/screen-reader focus onto the `role="application"` canvas, losing
+  the user's place; the td-dialog could push its Insert/Cancel buttons off a short screen; `viewport-fit=cover`
+  with fixed offsets let a notch overlap the header.
+- **Rejected:** Keeping `editor.focus()` on close (the native-focus-return override is the a11y bug); adding
+  safe-area to the engine's own offsets here (done, scoped, in the responsive-engine commit so an embedded editor
+  isn't over-padded).
+- **Files:** js/app.js, css/styles.css, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the menu, text-to-diagram, library, Spanish and open-file e2e tests (focus returns to
+  the menu button on keyboard dismiss; insert/export flows still work), pass. td-scroll and safe-area in the live
+  check at close.
+- **Pending:** the rest of P31.
+
+## 2026-12-17 — Export: say which formats the transparent/selection options affect
+- **Phase / issue:** P31
+- **What:** A note under the two export checkboxes: "These two options apply to PNG and SVG. PDF always exports
+  every frame on a solid background." String added in all eight languages.
+- **Why:** "Transparent background" and "Only the selection" sit in the same Export block as the PDF button but
+  PDF ignores both (it always exports every frame opaque), so a user ticking them and exporting a PDF silently
+  got the opposite of what they asked.
+- **Rejected:** Disabling the checkboxes for PDF (there is no persistent "target": each format is its own button,
+  so a note is clearer than a control that toggles on click); dropping the options for PDF (they are valid for the
+  other formats).
+- **Files:** index.html, js/i18n.js
+- **Commits:** this one.
+- **Tested:** `node` check that the note translates in all seven non-English languages; visible in the live check
+  at close.
+- **Pending:** the rest of P31.
+
+## 2026-12-17 — A persistent save-state indicator, conflict marks and a memory-fallback banner
+- **Phase / issue:** P31
+- **What:** A header `#save-state` output shows Saving / Saved / Not saved / Saved as a copy / Session only; it is
+  driven from the save pipeline (`onChange`→saving, `saveNow`→saved/conflict, a failed `store`→unsaved) and
+  clears only on a successful write. Conflict copies are tracked (`conflictIds`) and marked with a dot and a title
+  in the drawings list. When `openSceneStore` falls back to the in-memory store (or the drawings index has no
+  localStorage), a persistent `#memory-banner` recommends Save/Export and the indicator stays "Session only".
+  New `--control-border`, `--danger`, `--warn` tokens (light and dark); site control borders raised to
+  `--control-border`. New strings in all eight languages. Two e2e tests (indicator + banner; conflict mark in the
+  two-tab test).
+- **Why:** The only signal of a failed or conflicting save was a toast that auto-cleared after 3.5 s, and the
+  in-memory fallback behaved like a successful save while the menu still said "Drawings in this browser" — so on
+  full, slow or blocked storage a user could keep editing believing work was safe and lose it on tab close.
+- **Rejected:** A modal on storage failure (too disruptive for a transient full-storage blip); matching the
+  conflict copy by name to mark it (fragile across languages — the id is tracked instead); flipping the indicator
+  to "Saved" in the memory fallback (it would be a lie).
+- **Files:** js/app.js, index.html, css/styles.css, js/i18n.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the two e2e tests above (Saving→Saved, session-only banner persists, conflict state +
+  marked list item), pass. Full suites at close.
+- **Pending:** the rest of P31; the control-border token is also used by the engine fix later in P31.
+
+## 2026-12-17 — Language menu: a wrapping grid so every language is reachable
+- **Phase / issue:** P31
+- **What:** The language `.drawer-seg` gets a `.drawer-seg-wrap` modifier: a three-column grid (1px gap over a
+  border-coloured background for the separators, `min-width:0` labels) instead of a single `overflow:hidden` row.
+  The 2-/3-option appearance segment is unchanged. New e2e test checks all nine language options are sized, not
+  clipped horizontally and clickable at 375/768/1280.
+- **Why:** The segment was 285px wide while its nine labels ran to 503px, so Português, Deutsch, Italiano, 简体中文
+  and 日本語 sat outside the clipped box and could not be selected at any viewport — a release blocker introduced
+  when P28/P29 grew the list to nine without changing the single-row layout.
+- **Rejected:** `flex-wrap` with per-label dividing borders (the `label + label` border-left lands wrong across
+  grid rows); shrinking the font to force one row (would clip again in longer translations).
+- **Files:** css/styles.css, index.html, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the new e2e "every language in the menu is reachable" at phone/tablet/desktop widths,
+  pass; live check pending at close.
+- **Pending:** the rest of P31.
+
+## 2026-12-17 — P31: de-flake the crash-recovery e2e test (CI-only "Not attached to an active page")
+- **Phase / issue:** P31 (PR #60 CI failure, run 50074945926)
+- **What:** The crash-recovery e2e ("a drawing that stopped the page … is not opened again") ended with
+  `page.eval('location.reload()')` immediately followed by a CDP `page.reload()`. The second (CDP) reload could
+  reach Chrome while the first (JS) reload was still tearing the page down, which returns "Not attached to an
+  active page". Replaced that racy double-reload with: one awaited `page.reload()` asserting no extra drawing is
+  added, then a deterministic check of the real guarantee — set the `sketch.showing` mark from THIS page, reload,
+  and assert the reload cleared it (pagehide) and added no drawing. Each reload is now awaited to a ready page, so
+  no CDP command is sent to a page mid-reload.
+- **Why:** P31's service-worker change made navigations cache-first (served instantly from the installed
+  generation) and dropped skipWaiting, so the reloaded page comes up faster; that narrowed the window of the
+  existing double-reload race and exposed it on CI. The app's crash-recovery behaviour is unchanged and correct —
+  the test's crash assertions pass every run; only the test's final reload sequence was racy. No SW generation
+  invariant or crash-recovery guarantee was weakened: the new check tests the exact pagehide-clears-showing
+  property more deterministically than two rapid reloads did.
+- **Rejected:** Bumping a timeout (doesn't fix the race — the command is rejected, not slow); reproducing by
+  slowing startup (would hide, not fix, the race); changing the SW back to network-first (that would reopen the
+  generation-mixing bug the 2nd pass fixed).
+- **Files:** tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the crash-recovery test 6× (also under load) green; full `npm run test:e2e` 55,
+  `npm test` 107; Semgrep clean; records/guard/hooks and the portable build pass. (Could not reproduce the CI flake
+  locally — 12× in isolation under load and the full suite under 4× CPU load all passed — consistent with a timing
+  race that only surfaces under CI contention; the fix removes the race rather than masking it.)
+- **Pending:** owner pushes; the deferred per-editor picture reference-counting follow-up still stands.
+
+## 2026-12-17 — P31 adversarial 4th pass: fix starvation, reservation leak, and big-slot race in exports
+- **Phase / issue:** P31 (Codex adversarial 4th pass on commit 6cee770)
+- **What:** Three bugs in the export-reservation mechanism itself.
+  - [HIGH, render.js] Starvation: `reserveExport` now evicts the least-recently-painted SETTLED pictures with
+    `evictSettled` (ignoring RECENT_MS) to make room, then waits only on genuinely in-flight decodes — so a scene
+    repainting every frame can't keep a queued export waiting forever. `fits()` is now a pure check (no trim);
+    `admit()` (cache path) still trims with recency respected.
+  - [HIGH, render.js] Reservation leak on a paint exception: `paintSceneOnce` wraps the paint (`steps.next(p)`) in
+    try/finally and releases in the finally; `decodeOnce`'s release is idempotent (a `released` flag, so a
+    mid-paint throw that releases plus the normal release is safe) and all its post-reservation setup
+    (`new Image`/`src`/`decode`) is inside a try that releases exactly once on any failure.
+  - [MED, render.js] Big-slot race: `reserveExport` now claims the one-big-at-a-time slot (`bigDecode`) atomically,
+    in the same synchronous block as `reserved += px` with no await between the fit check and the claim, and the
+    idempotent release clears it — so two concurrent big exports can never both decode (the second waits).
+- **Why:** The 4th Codex pass showed the new reservation code could starve a queued export, leak the module-wide
+  `reserved` counter on a paint throw (blocking all later exports until reload), and let concurrent exports start
+  more than one >50 MP decode.
+- **Rejected:** Keeping trimPictures for the export wait (its recency rule is the starvation cause); setting the
+  big slot in `holdBig` after `await reserveExport` (the await is exactly the race window — the claim must be in
+  reserveExport).
+- **Files:** js/render.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` — three new unit regressions: a near-ceiling cache repainted continuously still lets an
+  export complete; a drawImage that throws mid-export releases the reservation and a later export still works;
+  two concurrent big exports never decode at once. `npm test` 107; `npm run test:e2e` 55; Semgrep clean;
+  records/guard/hooks and the portable build pass.
+- **Pending:** the one deferred orphan edge (per-editor reference counting) from the 3rd pass remains; see the
+  phase's Out list. The coordinator will run a final Codex pass.
+
+## 2026-12-17 — P31 adversarial 3rd pass: one ceiling for cache+export decodes; destroy forgets history pictures
+- **Phase / issue:** P31 (Codex adversarial 3rd pass)
+- **What:** Closed the last two decode-accounting gaps.
+  - [HIGH, engine — js/render.js] Export decodes (`decodeOnce`) now go through the SAME admission/reservation as
+    cache decodes: a `reserved` counter is added to `cachedPixels` in the ceiling check (`fits`), `decodeOnce`
+    awaits `reserveFor(px, big)` until it fits (trimming each round, so the wait is bounded, never a deadlock) and
+    returns a `release()` that `paintSceneOnce` calls after painting to free both the image and the reservation.
+    `pictureCache().pixels` now reports cache + reservations. Before, exports bypassed the budget entirely, so an
+    export could decode on top of a still-pending (forgotten) cache decode and overlap past PICTURE_CEILING.
+  - [MED, engine — js/editor.js] `createHistory` exposes its held pictures (`files()`); `destroy()` and
+    `setScene()` now forget the editor's whole owned set — the current scene's files AND the history's — via
+    `forgetPictures`, which also accepts an iterable now. Before, `destroy()` forgot only `scene.files`, so a
+    decode for a since-deleted picture (moved to history) or a drawing switched away from was never forgotten and
+    its reservation/decoded image was retained for the document's lifetime.
+- **Why:** The 3rd Codex pass showed the reservation invariant held only for cache decodes, not exports, and that
+  teardown missed pictures the editor still owned via history/previous scenes.
+- **Rejected:** Tracking every data: URL the editor ever touched in an unbounded Set (would retain base64 strings
+  for the session); a full render.js reference-counting refactor now (deferred — see the phase's Out list; the
+  minimal correct version makes both regressions pass without it).
+- **Files:** js/render.js, js/editor.js, tests/audit.test.mjs, tests/e2e/editor.e2e.mjs, docs/phases/P31-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `node --test` — new unit "an export decode and a forgotten cache decode share one ceiling" (the
+  export waits while a 256 MP forgotten decode is pending, the combined reserved total never exceeds the ceiling,
+  then proceeds and releases); new e2e "destroy and setScene forget the pictures the editor holds" (insert, delete
+  or setScene, destroy, assert the cache is released). `npm test` 104; `npm run test:e2e` 55; Semgrep clean;
+  records/guard/hooks and the portable build pass.
+- **Pending:** one residual orphan edge noted as a deferred follow-up in the phase (per-editor reference counting);
+  the coordinator will run a final Codex pass.
+
+## 2026-12-17 — P31 adversarial re-pass: teardown decode reservation and generation-locked navigations
+- **Phase / issue:** P31 (Codex adversarial re-pass on the two fix commits)
+- **What:** Closed the remaining hole in each earlier fix.
+  - [HIGH, engine — js/render.js] `forgetPictures()` → `drop()` now defers an **unsettled** picture: it marks it
+    `forgotten` and keeps its pixel reservation; a `disposeIfForgotten` in the decode's settle handler releases and
+    removes it only once the decode has actually stopped. Before, teardown released an in-flight decode's budget
+    while it kept consuming memory, so repeated mount/destroy cycles let new decodes start on top of it and pass the
+    ceiling.
+  - [HIGH, site — sw.js] Navigations are now cache-first too, served from the same installed generation as the
+    modules — so a page always runs HTML and modules of one release, never new HTML with old modules during a
+    rollout. `skipWaiting()` is dropped so a new worker waits until the old pages close before activating (a new
+    version is picked up one navigation later); `clients.claim()` stays (safe without skipWaiting). Offline still
+    serves the installed generation's cached page.
+- **Why:** The re-pass showed the engine teardown path still bypassed the ceiling, and network-first navigations
+  still returned a new deploy's HTML against the old cached modules.
+- **Rejected:** Cancelling the in-flight decode on teardown (keeping the reservation until it settles is simpler and
+  the decode is running regardless); network-first navigations (that is exactly what mixes generations — the
+  tradeoff of picking up a deploy one navigation later is accepted).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` 21 pass — new "forgetting a scene mid-decode keeps the in-flight
+  reservation until the decode settles" (forget an unresolved 256 MP decode, request 7×36 MP, total never exceeds
+  the ceiling, released after the decode settles); SW tests rewritten to require one generation (old worker ⇒ both
+  old cached; new worker ⇒ both new) plus an old-worker-during-deploy case, an install-does-not-skipWaiting check,
+  and an offline-navigation case. `npm test` 103; `npm run test:e2e` 54 (offline + portable still pass); Semgrep
+  clean; records/guard/hooks and the portable build pass.
+- **Pending:** one more Codex pass (the coordinator will run it).
+
+## 2026-12-17 — P31 adversarial fixes: per-drawing save state and per-dialog focus opener
+- **Phase / issue:** P31 (Codex adversarial pass)
+- **What:** The other two adversarial bugs, both in `js/app.js`.
+  - [MED] Save state is tracked per drawing id (`drawingState` map) instead of a tab-global `conflicted` flag;
+    `store()` returns `'saved' | 'conflict' | false` and `saveNow` records it against the drawing that is active
+    after the save; `showActive()` calls `syncSaveChip()`, which re-derives the chip from storage (Saved if the
+    drawing has a stored scene, blank if empty); deleting a drawing drops its state. Opening the original after a
+    conflict copy no longer reads "Saved as a copy"; deleting mid-edit no longer strands the replacement at
+    "Saving…"; a freshly loaded drawing shows its real state.
+  - [MED] The dialog opener is kept per dialog (a `WeakMap`) rather than one shared variable, and Help /
+    Text-to-diagram are opened via `openFromMenu`, which waits for the menu's close before recording the opener and
+    opening — so the menu's async close handler can't clear the new dialog's opener. Closing Help or Text-to-diagram
+    opened from the menu now returns focus to the menu button, not the canvas.
+- **Why:** `conflicted` was global and `showActive` never refreshed the chip, so save state leaked between
+  drawings; all dialogs shared one `dialogOpener`, so a dialog opened from the menu lost its opener.
+- **Rejected:** Recording the opener inside the still-closing menu (its controls vanish — waiting for the menu's
+  close gives the menu button as the opener); a single global chip reset on `showActive` only (per-drawing tracking
+  is what the finding asks for and is robust to interleaved saves).
+- **Files:** js/app.js, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` e2e — the two-tab test now also switches to the original and asserts the chip reads
+  "Saved" not "conflict"; new "deleting a drawing mid-edit does not strand the save indicator at Saving…" and
+  "Help and Text-to-diagram opened from the menu return focus to the menu button"; the save-state/banner, side-menu
+  and text-to-diagram tests still pass.
+- **Pending:** rerun the full suites, Semgrep, records/guard/hooks, portable build, and the live CDP check.
+
+## 2026-12-17 — P31 adversarial fixes: in-flight decode reservation and an immutable SW shell
+- **Phase / issue:** P31 (Codex adversarial pass)
+- **What:** Two of the four bugs the adversarial review found.
+  - [HIGH, engine] `js/render.js`: a picture is `settled: false` until its `decode()` resolves, and `trimPictures`
+    never evicts an unsettled one (it stays reserved). Before, `drop()` subtracted an in-flight decode's pixels
+    from `cachedPixels` while the image was still decoding in memory, so an aged, unpainted 256 MP big decode could
+    be trimmed to ~0 while `bigDecode` still held it and `admit()` would then start ~252 MP more — ~2× the ceiling.
+  - [MED, site] `sw.js`: the `VERSION` cache is now one immutable generation — filled only by install's
+    `addAll(SHELL)` and never written from `fetch`. Subresources are cache-first (no background re-put);
+    navigations are network-first and no longer write the fresh HTML into the cache. A partial/failed new-worker
+    install can no longer leave the active cache mixed across releases, and a client can't run new HTML with modules
+    that `fetch` quietly overwrote.
+- **Why:** The release work (P31) introduced stale-while-revalidate for the shell, which broke the generation's
+  atomicity; and the picture cache's eviction accounting didn't reserve in-flight decodes, so the memory ceiling
+  could be bypassed under pressure (crash risk on constrained tabs).
+- **Rejected:** Cancelling in-flight decodes on trim (keeping them reserved is simpler and the image is being
+  decoded regardless); cache-first navigations (a live deploy must still be picked up — navigations stay
+  network-first); keeping any fetch-time cache write (that is exactly what mixes generations).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` — new "an aged, still-decoding big picture is not evicted…"
+  (ages an unresolved 256 MP decode, requests 3 × 36 MP, asserts the reserved total never exceeds the ceiling and
+  the big decode is not dropped), and two new SW tests ("the versioned cache is immutable — fetch never writes it",
+  "a new deploy with a partial revalidation failure does not mix generations"); the offline e2e still passes;
+  `npm test` 99.
+- **Pending:** the two site save/focus bugs (next entry).
+
+## 2026-12-17 — Plan P31: release-readiness fixes (usability, a11y, responsive, performance)
+- **Phase / issue:** P31
+- **What:** Added `docs/phases/P31-release-readiness.md` and the ROADMAP row for it. Plans the quick wins of the
+  2026-12-17 audit (`audit_bsketch_ux.md`): reachable language menu, a persistent save-state indicator and a
+  memory-fallback banner, PDF-aware export options, recoverable presentation-ink clear, a library-delete undo,
+  disabled undo/redo buttons, toolbar roving tabindex, a non-faded presentation-control resting state, control
+  borders at ≥3:1, dialog focus restore, phone tool targets and safe-area insets, the present bar's overflow, the
+  text-to-diagram dialog's scroll, a bounded big-picture decode, a cache-first service worker, and the additive
+  engine i18n seam Snowlog needs. Records the owner's scoping approval and the larger changes deferred as later
+  phases.
+- **Why:** The release audit found blockers (five languages unreachable, no durable save state, 28px phone
+  targets, a decode that can pass the picture ceiling) that must be fixed before the next 2.x release, and Snowlog
+  needs the engine i18n seam to localise the embedded editor.
+- **Rejected:** Doing the larger engine changes now (accessible scene model, patch history, resized image insert,
+  spatial hit-test, PDF streaming, i18n code-splitting): each is its own phase and touches hot or frozen paths;
+  listed as deferred follow-ups instead.
+- **Files:** docs/phases/P31-release-readiness.md, docs/ROADMAP.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (docs only); baseline `npm test` 96 and `npm run test:e2e` 46 green
+  before any code change.
+- **Pending:** implement and test the in-scope items in logical groups; then close the phase.
+
 ## 2026-12-10 — The decode ceiling's records say what was tested and what is refused
 - **Phase / issue:** P30 follow-up (review of commit 00dba50)
 - **What:** P30's *How it was tested* adds the follow-up's counts (`npm test` 96, e2e 46); CHANGELOG's *Security*

@@ -13,12 +13,21 @@ Last updated: 2026-12-07
 - **Working branch:** `development`
 
 ## Current work
+- [P31](phases/P31-release-readiness.md) done on `development` (not pushed): the release-readiness fixes from the
+  2026-12-17 audit (usability, accessibility, responsive/mobile, performance) and the additive engine i18n seam.
+  The owner reviews and pushes; the engine changes (editor.js, render.js, sketch.css) go to Snowlog next (R-004).
 - [P30](phases/P30-audit-fixes.md) done on `development`, with its review round (not pushed): the owner reviews and
   pushes, then the PR to `main`.
 - A pen while presenting (a small improvement for 2.x, no phase): merged into `main` (PR #51), not yet released. The
   owner tries it on a tablet with a stylus before the release.
 
 ## Recently done
+- [P31](phases/P31-release-readiness.md): the 2026-12-17 audit's release-readiness fixes — reachable language menu,
+  a persistent save-state indicator + memory-fallback banner, PDF-aware export options, recoverable presentation-ink
+  Clear + pen cap, a library-delete confirm, disabled undo/redo, toolbar roving tabindex, ≥3:1 control/presentation
+  contrast, dialog focus restore, 40px phone tool targets + safe-area insets + the present bar's overflow, a bounded
+  big-picture decode, a cache-first service worker, and the additive engine i18n seam (`t` as function or string
+  map). Deferred larger items noted in the phase. `npm test` 97, e2e 52.
 - [P30](phases/P30-audit-fixes.md): every finding of the Codex audit of 2026-12-07 but the owner's: the format's
   limits kept while drawing, saves that never lose work (failures, two tabs), bounded undo and picture memory,
   repeated ids, the 2.0.0 fixture, the pen's tablet tests.
@@ -78,11 +87,16 @@ Last updated: 2026-12-07
 - Text inside shapes, attached arrows, rotation, groups, alignment, offline use (PR #3).
 
 ## Next
-1. The owner tries the pen (merged, PR #51) on a tablet with a stylus; then P30's PR to `main`, and the release.
-2. Snowlog takes the pen and P30 in its next engine update (`scripts/update-sketch.mjs`, R-004): its save, and its
-   merge-and-save, must catch `serializeScene`'s `over_limits` like a failed save, and treat `mergeScenes`'s
-   `limit` as a conflict (keep the other version apart), see ARCHITECTURE's Snowlog bullet.
-3. Fixes and small improvements as they come (2.x).
+1. The owner tries the pen (merged, PR #51) on a tablet with a stylus; then the P30 + P31 PR to `main`, and the
+   release.
+2. Snowlog takes the pen, P30 and P31 in its next engine update (`scripts/update-sketch.mjs`, R-004): its save, and
+   its merge-and-save, must catch `serializeScene`'s `over_limits` like a failed save, and treat `mergeScenes`'s
+   `limit` as a conflict (keep the other version apart), see ARCHITECTURE's Snowlog bullet. P31 adds optional seams
+   it can use: pass its own `t` (function or string map) to localise the editor, and add `sk-safe-area` if its
+   editor is full-viewport.
+3. The larger audit follow-ups deferred in [P31](phases/P31-release-readiness.md) (accessible scene model, patch
+   history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report).
+4. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
 - **Owner:** P30's finding 4, the Pages workflow's `workflow_dispatch` without a `main` guard (`.github/`, owner-only):

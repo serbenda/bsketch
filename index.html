@@ -27,7 +27,9 @@
       <span class="visually-hidden">Menu</span>
     </button>
     <h1 class="brand"><img src="icon.svg" alt="" width="24" height="24"> bsketch</h1>
+    <output id="save-state" class="save-state" aria-live="polite"></output>
   </header>
+  <p id="memory-banner" class="memory-banner" role="status" hidden>This browser is not keeping your drawings, so they will be lost when you close the tab. Use Save or Export to keep your work.</p>
   <dialog id="menu" class="drawer" aria-labelledby="menu-title">
     <div class="drawer-head">
       <h2 id="menu-title">Menu</h2>
@@ -64,6 +66,7 @@
       <button type="button" id="copy-png" class="drawer-item">Copy as PNG <kbd>Alt+Shift+C</kbd></button>
       <label class="drawer-check"><input type="checkbox" id="transparent"> Transparent background</label>
       <label class="drawer-check"><input type="checkbox" id="only-selection"> Only the selection</label>
+      <p class="drawer-note">These two options apply to PNG and SVG. PDF always exports every frame on a solid background.</p>
       <a id="portable" class="drawer-item" href="bsketch-portable.html" download title="A single file that opens with a double click, offline">Portable version</a>
     </section>
     <fieldset class="drawer-section">
@@ -76,7 +79,7 @@
     </fieldset>
     <fieldset class="drawer-section">
       <legend>Language</legend>
-      <div class="drawer-seg">
+      <div class="drawer-seg drawer-seg-wrap">
         <label><input type="radio" name="lang" value="auto"> Automatic</label>
         <label><input type="radio" name="lang" value="en"> English</label>
         <label><input type="radio" name="lang" value="es"> Español</label>

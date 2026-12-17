@@ -2,6 +2,7 @@
 // P30: the fixes from the Codex audit of 2026-12-07, one test (or more) each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as E from '../js/scene.js';
 import * as D from '../js/drawings.js';
 import * as S from '../js/store.js';
@@ -384,6 +385,233 @@ test('pictures: decodes start only within a hard ceiling, one over 50 MP at a ti
   }
 });
 
+test('a big-picture decode cannot push the cache over the ceiling when it is already near full', async () => {
+  const started = [];
+  const pend = []; // resolvers, so the decodes can be settled for cleanup
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); } // settled by the test
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const files = {};
+  try {
+    // Seven recent 36-megapixel pictures fill the cache to 252 M pixels (just under the 268 M ceiling); then a 64
+    // M-pixel picture (over 50 MP, the "big" path) would take the total to 316 M. It must be refused, not decoded.
+    const normals = Array.from({ length: 7 }, (_, i) => pngOf(6000, 6000 + i));
+    const bigPic = pngOf(8000, 8000); // 64 MP, !imageFits → the big path
+    const sc = scene([...normals, bigPic]);
+    Object.assign(files, sc.files);
+    paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
+    assert.equal(started.length, 7, 'the seven that fit start; the big one does not');
+    assert.ok(!started.includes(bigPic), 'the big decode is refused while the cache is near the ceiling');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the cache never passes the ceiling');
+    assert.equal(pictureCache().big, false, 'no big decode is held');
+  } finally {
+    for (const r of pend) r();
+    await flush();
+    forgetPictures(files);
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
+test('an aged, still-decoding big picture is not evicted, so later pictures can\'t push the total over the ceiling', async () => {
+  const started = [];
+  const pend = []; // the decodes' resolvers, so the test controls when they finish
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); } // settles only when told
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const paint = (sc) => paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
+  try {
+    // A 256 MP picture (over 50 MP → the big path; within the 268 M ceiling) starts decoding and stays in flight.
+    const big = pngOf(16000, 16000); // 256 MP
+    paint(scene([big]));
+    assert.deepEqual(started, [big], 'the big decode started');
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'its pixels are reserved');
+    assert.equal(pictureCache().big, true);
+    // Time passes well beyond RECENT_MS while the decode has not resolved.
+    clock += 10000;
+    // Several smaller pictures are requested. The aged big decode must NOT be evicted (it is still decoding in
+    // memory), so the budget is full and none of the smaller ones may start — the real in-flight total stays at
+    // ~256 M, never ~508 M.
+    const smalls = Array.from({ length: 3 }, (_, i) => pngOf(6000, 6000 + i)); // 36 MP each
+    paint(scene([big, ...smalls]));
+    assert.deepEqual(started, [big], 'the aged big decode is kept; no smaller decode starts on top of it');
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the big picture is still reserved, not dropped');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the reserved total never passes the ceiling');
+    // Let the decode finish so bigDecode clears, then forget the pictures (leave the module clean for the next test).
+    for (const r of pend) r();
+    await flush();
+    forgetPictures(scene([big, ...smalls]).files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'cleaned up');
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
+test('forgetting a scene mid-decode keeps the in-flight reservation until the decode settles (teardown path)', async () => {
+  const started = [];
+  const pend = [];
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => pend.push(res)); }
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const paint = (sc) => paintScene(fakeCtx(), sc, { width: 1e6, height: 1e6 });
+  try {
+    // A 256 MP big decode starts, then the editor is destroyed (forgetPictures) while it is still decoding.
+    const big = pngOf(16000, 16000); // 256 MP
+    const bigFiles = scene([big]).files;
+    paint(scene([big]));
+    assert.deepEqual(started, [big], 'the big decode started');
+    forgetPictures(bigFiles); // teardown mid-decode: its reservation must NOT be released yet
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the in-flight reservation is kept after forgetPictures');
+    clock += 10000;
+    // More pictures are requested (e.g. a new editor mounts). None may start on top of the still-decoding big one.
+    const smalls = Array.from({ length: 7 }, (_, i) => pngOf(6000, 6000 + i)); // 36 MP each
+    paint(scene(smalls));
+    assert.deepEqual(started, [big], 'no new decode starts over the forgotten-but-in-flight big one');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the real in-flight total never passes the ceiling');
+    // The decode finishes: now the forgotten picture is released and removed.
+    for (const r of pend) r();
+    await flush();
+    assert.equal(pictureCache().pixels, 0, 'released once the decode settled');
+    assert.equal(pictureCache().big, false);
+    forgetPictures(scene(smalls).files);
+    assert.deepEqual(pictureCache(), { count: 0, pixels: 0, big: false }, 'cleaned up');
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
+test('an export decode and a forgotten cache decode share one ceiling (export waits, never overlaps past it)', async () => {
+  const started = [];
+  const resolvers = new Map(); // decode src → resolve(ok)
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise((res) => resolvers.set(this.src, res)); }
+  };
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  const big = pngOf(16000, 16000); // 256 MP, over 50 MP → the big path
+  const small = pngOf(6000, 6000); // 36 MP
+  try {
+    // A 256 MP cache decode starts, then its editor is destroyed (forgotten) while it is still decoding.
+    paintScene(fakeCtx(), scene([big]), { width: 1e6, height: 1e6 });
+    assert.deepEqual(started, [big], 'the cache decode started');
+    forgetPictures(scene([big]).files);
+    assert.ok(pictureCache().pixels >= 16000 * 16000, 'the in-flight decode is still reserved');
+    // Export a 36 MP picture while the 256 MP decode is pending: 256 + 36 = 292 M > the 268 M ceiling, so the
+    // export must wait rather than start a second decode on top of the first.
+    const out = [];
+    const exportDone = toImageBlob(fakeDoc(out), scene([small]), { padding: 0 });
+    await flush();
+    assert.ok(!started.includes(small), 'the export does not start a decode while the big one holds the budget');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the combined reserved total never passes the ceiling');
+    // The big decode finishes: the budget frees, the export proceeds.
+    resolvers.get(big)(true);
+    await flush();
+    assert.ok(started.includes(small), 'the export decodes once there is room');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'still within the ceiling');
+    resolvers.get(small)(true);
+    assert.equal(await exportDone, 'blob');
+    assert.equal(pictureCache().pixels, 0, 'the export released its reservation and the big one was disposed');
+  } finally {
+    for (const r of resolvers.values()) r(false);
+    await flush();
+    delete globalThis.Image;
+  }
+});
+
+const exportScene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+
+test('a queued export is not starved by a continuously repainted near-ceiling cache', async () => {
+  globalThis.Image = class { decode() { return Promise.resolve(); } }; // decodes settle at once
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  const cacheImgs = Array.from({ length: 6 }, (_, i) => pngOf(6000, 6700 + i)); // ~40 MP each → ~241 MP
+  try {
+    // Fill the cache near the ceiling with settled pictures, all painted "now" so trimPictures (which keeps the
+    // recent ones) would never evict them — an animation repainting every frame keeps them recent forever.
+    paintScene(fakeCtx(), exportScene(cacheImgs), { width: 1e6, height: 1e6 });
+    await flush();
+    assert.ok(pictureCache().pixels >= 6 * 6000 * 6700, 'cache near the ceiling, settled');
+    paintScene(fakeCtx(), exportScene(cacheImgs), { width: 1e6, height: 1e6 }); // repaint: still all "recent"
+    // The export must complete: it evicts settled entries regardless of recency to make room.
+    const out = [];
+    assert.equal(await toImageBlob(fakeDoc(out), exportScene([pngOf(6000, 6000)]), { padding: 0 }), 'blob', 'the export is not starved');
+    assert.equal(out.length, 1, 'it painted its picture');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING);
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+    forgetPictures(exportScene(cacheImgs).files);
+  }
+});
+
+test('a paint exception during an export releases its reservation, and a later export still works', async () => {
+  globalThis.Image = class { decode() { return Promise.resolve(); } };
+  const throwingDoc = () => {
+    const ctx = new Proxy({ measureText: () => ({ width: 10 }), drawImage: () => { throw new Error('paint boom'); } }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+    return { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toBlob: (cb) => cb('blob') }) };
+  };
+  try {
+    await assert.rejects(toImageBlob(throwingDoc(), exportScene([pngOf(6000, 6000)]), { padding: 0 }), /paint boom/);
+    assert.equal(pictureCache().pixels, 0, 'the reservation is released even though painting threw');
+    const out = [];
+    assert.equal(await toImageBlob(fakeDoc(out), exportScene([pngOf(6000, 6000)]), { padding: 0 }), 'blob', 'a later export still works');
+    assert.equal(out.length, 1);
+    assert.equal(pictureCache().pixels, 0, 'and leaves nothing behind');
+  } finally {
+    delete globalThis.Image;
+  }
+});
+
+test('two concurrent big (>50 MP) exports never decode at the same time (one big slot)', async () => {
+  const started = [];
+  const resolvers = new Map();
+  let inFlight = 0;
+  let most = 0;
+  globalThis.Image = class {
+    decode() { started.push(this.src); inFlight += 1; most = Math.max(most, inFlight); const src = this.src; return new Promise((res) => resolvers.set(src, () => { inFlight -= 1; res(); })); }
+  };
+  const bigA = pngOf(8000, 7600); // ~60 MP, over 50 → big
+  const bigB = pngOf(8000, 7700); // ~61 MP, over 50 → big
+  try {
+    const outA = [];
+    const outB = [];
+    const expA = toImageBlob(fakeDoc(outA), exportScene([bigA]), { padding: 0 });
+    const expB = toImageBlob(fakeDoc(outB), exportScene([bigB]), { padding: 0 });
+    await flush();
+    assert.deepEqual(started, [bigA], 'only the first big export decodes; the second waits for the slot');
+    assert.equal(most, 1, 'at most one big decode active');
+    resolvers.get(bigA)(); // finish A's decode → it paints and releases the slot
+    await flush();
+    assert.ok(started.includes(bigB), 'the second starts once the first released the slot');
+    assert.equal(most, 1, 'still never two big decodes at once');
+    resolvers.get(bigB)();
+    await Promise.all([expA, expB]);
+    assert.equal(most, 1);
+    assert.equal(pictureCache().pixels, 0, 'both released');
+  } finally {
+    for (const r of resolvers.values()) r();
+    await flush();
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {
@@ -422,35 +650,106 @@ test('pictures: a size past the ceiling or the side limit is never decoded, on s
   }
 });
 
-test('service worker: the copy it keeps of a fetched file is written before the worker may stop', async () => {
-  const { readFileSync } = await import('node:fs');
+const SW_SOURCE = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+
+// Loads sw.js in a vm with a fake service-worker environment and returns its registered handlers plus the fake
+// cache so a test can drive fetch/install and inspect what was cached.
+async function loadSW({ cacheEntries = {}, fetchImpl } = {}) {
   const vm = await import('node:vm');
   const handlers = {};
-  let release;
-  const put = new Promise((r) => { release = r; });
+  const store = new Map(Object.entries(cacheEntries)); // key (string) → response
   const puts = [];
-  const cache = { put: (key, res) => { puts.push(key); return put; }, match: async () => null, addAll: async () => {} };
+  const asKey = (k) => (typeof k === 'string' ? k : k.url);
+  const cache = {
+    put: async (key, res) => { const k = asKey(key); puts.push(k); store.set(k, res); },
+    match: async (key) => store.get(asKey(key)) ?? null,
+    addAll: async (urls) => { for (const u of urls) store.set(u, { ok: true, type: 'basic', generation: 'new', clone() { return this; } }); },
+  };
   const self = {
     addEventListener: (type, fn) => { handlers[type] = fn; },
     location: { origin: 'https://example.test' },
     registration: { scope: 'https://example.test/' },
+    skipWaiting: () => {}, clients: { claim: () => {} },
   };
-  const ctx = vm.createContext({ self, caches: { open: async () => cache }, fetch: async () => ({ ok: true, type: 'basic', clone() { return this; } }), URL, setTimeout, clearTimeout, Promise });
-  vm.runInContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), ctx);
-  const waits = [];
-  let answer;
-  handlers.fetch({
-    request: { method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' },
-    respondWith: (p) => { answer = p; },
-    waitUntil: (p) => { waits.push(p); },
+  const ctx = vm.createContext({ self, caches: { open: async () => cache, keys: async () => [], delete: async () => {} }, fetch: fetchImpl || (async () => ({ ok: true, type: 'basic', generation: 'network', clone() { return this; } })), URL, setTimeout, clearTimeout, Promise, AbortController });
+  vm.runInContext(SW_SOURCE, ctx);
+  const fetchReq = (request) => {
+    let answer; const waits = [];
+    handlers.fetch({ request, respondWith: (p) => { answer = p; }, waitUntil: (p) => { waits.push(p); } });
+    return { answer, waits };
+  };
+  return { handlers, cache, store, puts, fetchReq };
+}
+
+test('service worker: the versioned cache is immutable — fetch never writes it (no cross-release mixing)', async () => {
+  // A subresource already in the generation is served from cache, and the network is not used or written.
+  let networkHits = 0;
+  const sw = await loadSW({
+    cacheEntries: { 'https://example.test/js/app.js': { ok: true, type: 'basic', generation: 'old', clone() { return this; } } },
+    fetchImpl: async () => { networkHits += 1; return { ok: true, type: 'basic', generation: 'network', clone() { return this; } }; },
   });
-  await answer;
-  assert.equal(puts.length, 1, 'kept in the cache');
-  assert.equal(waits.length, 1, 'the write extends the worker\'s life');
-  let done = false;
-  waits[0].then(() => { done = true; });
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(done, false, 'not before the write ends');
-  release();
-  await waits[0];
+  const { answer, waits } = sw.fetchReq({ method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' });
+  const res = await answer;
+  assert.equal(res.generation, 'old', 'served from the installed generation');
+  assert.equal(networkHits, 0, 'cache-first: the network is not touched');
+  assert.equal(sw.puts.length, 0, 'the versioned cache is never written from fetch');
+  assert.equal(waits.length, 0, 'no background revalidation');
+});
+
+test('service worker: install does not skipWaiting, so a new version does not take over a live page', async () => {
+  // skipWaiting would activate the new worker while old pages are open and switch their generation mid-page; the
+  // new worker must instead wait until the old pages close. install() still precaches the whole shell.
+  const sw = await loadSW();
+  const waits = [];
+  sw.handlers.install({ waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.ok(SW_SOURCE.includes('addAll'), 'install precaches the shell');
+  assert.ok(!/skipWaiting\s*\(/.test(SW_SOURCE), 'sw.js does not call skipWaiting()');
+});
+
+test('service worker: a page serves HTML and modules from one generation — the old worker during a deploy', async () => {
+  // The old worker still controls the page during a rollout: its generation has old HTML + old modules, while the
+  // network already serves the new deploy. Because navigations are cache-first too, the page and its modules both
+  // come from the old generation — never new HTML with old modules.
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  let networkHits = 0;
+  const sw = await loadSW({
+    cacheEntries: {
+      'index.html': res('old-html'),
+      'https://example.test/js/app.js': res('old-module'),
+      'https://example.test/js/scene.js': res('old-module'),
+    },
+    fetchImpl: async () => { networkHits += 1; return res('new'); }, // the new deploy on the network
+  });
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'old-html', 'the navigation is served the cached (old) page, not the new deploy');
+  const mod = await sw.fetchReq({ method: 'GET', url: 'https://example.test/js/scene.js', mode: 'cors' }).answer;
+  assert.equal(mod.generation, 'old-module', 'and the module is the matching old one');
+  assert.equal(networkHits, 0, 'cache-first: the old worker never reaches the new deploy on the network');
+  assert.equal(sw.puts.length, 0, 'fetch wrote nothing to the versioned cache');
+});
+
+test('service worker: the new worker serves HTML and modules both from the new generation', async () => {
+  // Once the new worker has activated, its VERSION cache (filled by install\'s addAll) holds the new page and new
+  // modules; every request it serves comes from that one generation.
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  const sw = await loadSW({
+    cacheEntries: {
+      'index.html': res('new-html'),
+      'https://example.test/js/app.js': res('new-module'),
+    },
+    fetchImpl: async () => { throw new Error('offline'); },
+  });
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'new-html', 'the new worker serves the new page');
+  const mod = await sw.fetchReq({ method: 'GET', url: 'https://example.test/js/app.js', mode: 'cors' }).answer;
+  assert.equal(mod.generation, 'new-module', 'and the matching new module');
+  assert.equal(sw.puts.length, 0);
+});
+
+test('service worker: offline, a navigation still serves the installed generation\'s cached page', async () => {
+  const res = (gen) => ({ ok: true, type: 'basic', generation: gen, clone() { return this; } });
+  const sw = await loadSW({ cacheEntries: { 'index.html': res('cached') }, fetchImpl: async () => { throw new Error('offline'); } });
+  const nav = await sw.fetchReq({ method: 'GET', url: 'https://example.test/?again', mode: 'navigate' }).answer;
+  assert.equal(nav.generation, 'cached', 'offline navigation served from cache');
 });
