@@ -69,6 +69,10 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
+  /* A notch or rounded corner (standalone PWA, viewport-fit=cover) must not cover the header controls. */
+  padding-top: max(0.35rem, env(safe-area-inset-top));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
 }
 
@@ -108,6 +112,8 @@ body {
 .memory-banner {
   margin: 0;
   padding: 0.4rem 0.75rem;
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
   background: #fef0c7;
   color: #7a2e0e;
   font-size: 0.85rem;
@@ -390,7 +396,7 @@ fieldset.drawer-section legend {
 .status {
   position: fixed;
   left: 50%;
-  bottom: 4.5rem;
+  bottom: calc(4.5rem + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   margin: 0;
   padding: 0.4rem 0.8rem;
@@ -439,6 +445,7 @@ fieldset.drawer-section legend {
 .td-dialog {
   width: min(36rem, 100vw - 2rem);
   max-height: calc(100vh - 2rem);
+  overflow: auto;
   padding: 1rem 1.25rem;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -522,11 +529,17 @@ fieldset.drawer-section legend {
   color: var(--muted);
 }
 
+/* The actions stay reachable when the dialog scrolls on a short or landscape phone (it now has overflow:auto). */
 .td-actions {
+  position: sticky;
+  bottom: -1rem; /* cover the dialog's bottom padding so content never shows under the buttons */
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.9rem;
+  padding: 0.6rem 0 1rem;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 .td-actions .drawer-item {

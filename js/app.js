@@ -143,6 +143,22 @@ const editor = createEditor($('canvas'), {
 });
 editor.focus();
 
+// Returning focus after a dialog closes. Native <dialog> returns focus to the control that opened it, but the
+// menu/help/text-to-diagram handlers used to force it onto the canvas, which a keyboard or screen-reader user
+// loses track of. rememberOpener() before showModal() and restoreOpener() on close send focus back to the opener;
+// actions that start canvas editing (inserting a diagram) focus the canvas themselves.
+let dialogOpener = null;
+function rememberOpener() {
+  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+}
+function restoreOpener() {
+  const o = dialogOpener;
+  dialogOpener = null;
+  // A focusable, still-visible opener (not one hidden inside a closed dialog); otherwise the canvas.
+  if (o && o.isConnected && o.offsetParent !== null && o !== document.body) o.focus();
+  else editor.focus();
+}
+
 function download(data, name, type) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
   const a = document.createElement('a');
@@ -300,8 +316,9 @@ function renderDrawings() {
         $('canvas').inert = false;
         return;
       }
-      await showActive();
+      // Close first, then show: closing returns focus to the opener, and showActive() then focuses the canvas.
       closeMenu();
+      await showActive();
     });
     const li = document.createElement('li');
     li.append(b);
@@ -442,11 +459,12 @@ for (const b of document.querySelectorAll('.td-example')) {
 $('text-diagram').addEventListener('click', () => {
   closeMenu();
   tdCount();
+  rememberOpener();
   tdDialog.showModal();
   tdText.focus();
 });
 tdDialog.addEventListener('close', () => {
-  if (tdDialog.returnValue !== 'insert') return editor.focus();
+  if (tdDialog.returnValue !== 'insert') return restoreOpener();
   const r = editor.insertText(tdText.value, { direction: $('td-direction').value || undefined });
   if (r) {
     notify(fill(t('Drawn: {n} boxes, {e} arrows.'), { n: r.nodes, e: r.edges }));
@@ -459,6 +477,7 @@ tdDialog.addEventListener('close', () => {
 const helpDialog = $('help-dialog');
 function openHelp() {
   if (helpDialog.open || document.fullscreenElement || document.querySelector('dialog[open]')) return;
+  rememberOpener();
   helpDialog.showModal();
   helpDialog.querySelector('.drawer-close').focus();
 }
@@ -466,7 +485,7 @@ $('help').addEventListener('click', () => {
   closeMenu();
   openHelp();
 });
-helpDialog.addEventListener('close', () => editor.focus());
+helpDialog.addEventListener('close', () => restoreOpener());
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== '?' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const el = ev.target;
@@ -508,6 +527,7 @@ const menu = $('menu');
 const menuButton = $('menu-button');
 function openMenu() {
   syncMenu();
+  rememberOpener();
   menu.showModal();
   menuButton.setAttribute('aria-expanded', 'true');
 }
@@ -516,7 +536,7 @@ function closeMenu() {
 }
 menu.addEventListener('close', () => {
   menuButton.setAttribute('aria-expanded', 'false');
-  editor.focus();
+  restoreOpener();
 });
 menuButton.addEventListener('click', openMenu);
 $('menu-close').addEventListener('click', closeMenu);

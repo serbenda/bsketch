@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Dialogs return focus to their opener; td-dialog scrolls; site safe-area insets
+- **Phase / issue:** P31
+- **What:** The menu, help and text-to-diagram dialogs now restore focus to the control that opened them
+  (`rememberOpener`/`restoreOpener`) instead of forcing `editor.focus()` on cancel/close; inserting a diagram
+  still focuses the canvas (it starts canvas editing). The drawing-switch flow closes the menu before showing the
+  drawing so the order is right. The text-to-diagram dialog gets `overflow:auto` with a sticky action row so its
+  buttons stay reachable on a short/landscape phone. The header, memory banner and status line respect
+  `env(safe-area-inset-*)` so a notch or home indicator can't cover them in a standalone PWA.
+- **Why:** Cancelling a dialog dumped keyboard/screen-reader focus onto the `role="application"` canvas, losing
+  the user's place; the td-dialog could push its Insert/Cancel buttons off a short screen; `viewport-fit=cover`
+  with fixed offsets let a notch overlap the header.
+- **Rejected:** Keeping `editor.focus()` on close (the native-focus-return override is the a11y bug); adding
+  safe-area to the engine's own offsets here (done, scoped, in the responsive-engine commit so an embedded editor
+  isn't over-padded).
+- **Files:** js/app.js, css/styles.css, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` the menu, text-to-diagram, library, Spanish and open-file e2e tests (focus returns to
+  the menu button on keyboard dismiss; insert/export flows still work), pass. td-scroll and safe-area in the live
+  check at close.
+- **Pending:** the rest of P31.
+
 ## 2026-12-17 — Export: say which formats the transparent/selection options affect
 - **Phase / issue:** P31
 - **What:** A note under the two export checkboxes: "These two options apply to PNG and SVG. PDF always exports

@@ -272,6 +272,8 @@ test('the side menu: appearance, canvas background and keyboard use', { skip }, 
     assert.equal(await page.eval('document.getElementById("background-note").hidden'), false, 'the note about the inverted canvas');
     await page.press('Escape');
     await page.waitFor('!document.getElementById("menu").open');
+    // Focus returns to the control that opened the menu (not the canvas).
+    assert.equal(await page.eval('document.activeElement.id'), 'menu-button', 'focus returns to the opener');
 
     // Light, on a dark system: the canvas is not inverted, and it stays so after a reload.
     await page.click('#menu-button');
@@ -290,6 +292,8 @@ test('the side menu: appearance, canvas background and keyboard use', { skip }, 
     assert.equal(s.background, '#e7f5ff');
     await page.press('Escape');
     await page.waitFor('!document.getElementById("menu").open');
+    // Closing the menu no longer forces focus onto the canvas; a keyboard user moves to it to undo.
+    await page.eval('document.querySelector(".sk-editor").focus()');
     await page.press('z', { ctrl: true });
     s = await scene(page);
     assert.equal(s.background, '#ffffff', 'undone');
