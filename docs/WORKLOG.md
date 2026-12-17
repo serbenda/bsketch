@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — The big-picture decode stays within the picture-cache ceiling
+- **Phase / issue:** P31
+- **What:** `admit()` in `js/render.js` now requires `cachedPixels + px <= PICTURE_CEILING` on both paths; a
+  picture over 50 MP (the "big" path) starts only while it fits and no other big decode is under way. Unit test:
+  seven recent 36 MP pictures fill the cache near the ceiling, then a 64 MP picture is refused and the cache never
+  passes the ceiling. Also folds in the service-worker follow-up: the no-hit cache-first write runs under
+  `ev.waitUntil`, and the sw.js vm unit test gets `AbortController` in its context.
+- **Why:** On the big path `admit()` checked only `!bigDecode`, not the pixel budget, so when the cache was
+  already near the ~1 GiB ceiling one >50 MP decode could push it over before the top guard blocked the next —
+  enough to crash a memory-constrained tab.
+- **Rejected:** Evicting recent pictures to make room for a big decode (recent ones are on screen; refusing the
+  big decode, as the normal path already does, is the documented contract in THREAT_MODEL).
+- **Files:** js/render.js, sw.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/audit.test.mjs` 15 pass (new big-decode test; existing picture-cache and
+  service-worker tests still pass).
+- **Pending:** the rest of P31; this is an engine change Snowlog re-copies (render.js).
+
 ## 2026-12-17 — Service worker: cache-first shell, network-first navigations, aborted timeout
 - **Phase / issue:** P31
 - **What:** `sw.js` now serves the versioned shell (modules, CSS, font, icon) cache-first with a background
@@ -28,9 +46,11 @@
 - **Rejected:** Bumping VERSION (the instruction says bump only when the cached file list changes; it did not);
   cache-first for navigations too (a deploy must be picked up, so navigations stay network-first).
 - **Files:** sw.js
-- **Commits:** this one.
+- **Commits:** 272147d, and the follow-up in the big-decode commit below (the no-hit cache-first write must run
+  under `ev.waitUntil`, and the sw.js vm unit test needed `AbortController` in its context).
 - **Tested:** `node --test` the "opens offline once it has loaded" e2e (second load through the worker, server
-  down, reload and a fresh address all serve the cached shell and font), pass.
+  down, reload and a fresh address all serve the cached shell and font), pass; the sw.js vm unit test
+  ("the copy it keeps…") pass after the follow-up.
 - **Pending:** the rest of P31.
 
 ## 2026-12-17 — Dialogs return focus to their opener; td-dialog scrolls; site safe-area insets

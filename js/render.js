@@ -78,11 +78,13 @@ function trimPictures(px) {
     drop(data);
   }
 }
-// Whether a decode of `px` pixels may start now.
+// Whether a decode of `px` pixels may start now. Both paths keep the total within PICTURE_CEILING: a big picture
+// (over 50 MP) also starts only while it fits, and while no other big decode is under way. (Before, the big path
+// checked only `!bigDecode`, so when the cache was already near the ceiling one big decode could push it over.)
 function admit(px, big) {
   trimPictures(px);
-  if (cachedPixels > PICTURE_CEILING) return false;
-  return big ? !bigDecode : cachedPixels + px <= PICTURE_CEILING;
+  if (cachedPixels + px > PICTURE_CEILING) return false;
+  return big ? !bigDecode : true;
 }
 // Marks a decode of a picture over 50 megapixels as the one under way until `done` settles.
 function holdBig(done) {

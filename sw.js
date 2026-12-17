@@ -44,16 +44,14 @@ function fetchWithTimeout(req, ms) {
   return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
 }
 
-// Keeps a good response in the versioned cache (basic = same-origin). Opaque/cross-origin responses are not kept.
-function keep(cache, key, res) {
-  if (res && res.ok && res.type === 'basic') cache.put(key, res.clone()).catch(() => {});
-  return res;
-}
+// A good response worth keeping in the versioned cache (basic = same-origin; opaque/cross-origin are not kept).
+const keepable = (res) => !!res && res.ok && res.type === 'basic';
 
 // For a local-first offline app the cached shell must open at once, not wait on the network. So:
 //   - navigations (the site's page) are network-first, to pick up a new deploy, with the cached page as fallback;
 //   - everything else (the versioned shell: modules, CSS, font, icon) is cache-first and revalidated in the
 //     background (stale-while-revalidate), so a slow or captive link never delays the modules the page needs.
+// Cache writes run under waitUntil so the worker is not stopped mid-write.
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
@@ -67,9 +65,8 @@ self.addEventListener('fetch', (ev) => {
     const cache = await caches.open(VERSION);
     if (isSite) {
       try {
-        // The worker is kept alive until the copy is written (it could be stopped once the page has its answer).
         const res = await fetchWithTimeout(req, 5000);
-        ev.waitUntil(Promise.resolve(keep(cache, key, res)));
+        if (keepable(res)) ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
         return res;
       } catch (e) {
         const hit = await cache.match(key, { ignoreSearch: true });
@@ -78,13 +75,13 @@ self.addEventListener('fetch', (ev) => {
       }
     }
     const hit = await cache.match(key, { ignoreSearch: true });
-    const fresh = fetchWithTimeout(req, 5000).then((res) => keep(cache, key, res), () => null);
     if (hit) {
-      ev.waitUntil(fresh); // update for next time, but don't make this request wait
+      // Revalidate for next time, but don't make this request wait on it.
+      ev.waitUntil(fetchWithTimeout(req, 5000).then((res) => (keepable(res) ? cache.put(key, res.clone()) : null)).catch(() => {}));
       return hit;
     }
-    const res = await fresh;
-    if (res) return res;
-    throw new Error('offline');
+    const res = await fetchWithTimeout(req, 5000);
+    if (keepable(res)) ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
+    return res;
   })());
 });

@@ -384,6 +384,32 @@ test('pictures: decodes start only within a hard ceiling, one over 50 MP at a ti
   }
 });
 
+test('a big-picture decode cannot push the cache over the ceiling when it is already near full', async () => {
+  const started = [];
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() { started.push(this.src); return new Promise(() => {}); } // never settles: the decodes stay "in flight"
+  };
+  const scene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+  try {
+    // Seven recent 36-megapixel pictures fill the cache to 252 M pixels (just under the 268 M ceiling); then a 64
+    // M-pixel picture (over 50 MP, the "big" path) would take the total to 316 M. It must be refused, not decoded.
+    const normals = Array.from({ length: 7 }, (_, i) => pngOf(6000, 6000 + i));
+    const bigPic = pngOf(8000, 8000); // 64 MP, !imageFits → the big path
+    paintScene(fakeCtx(), scene([...normals, bigPic]), { width: 1e6, height: 1e6 });
+    assert.equal(started.length, 7, 'the seven that fit start; the big one does not');
+    assert.ok(!started.includes(bigPic), 'the big decode is refused while the cache is near the ceiling');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING, 'the cache never passes the ceiling');
+    assert.equal(pictureCache().big, false, 'no big decode is held');
+    forgetPictures(scene([...normals, bigPic]).files);
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {
@@ -435,7 +461,7 @@ test('service worker: the copy it keeps of a fetched file is written before the 
     location: { origin: 'https://example.test' },
     registration: { scope: 'https://example.test/' },
   };
-  const ctx = vm.createContext({ self, caches: { open: async () => cache }, fetch: async () => ({ ok: true, type: 'basic', clone() { return this; } }), URL, setTimeout, clearTimeout, Promise });
+  const ctx = vm.createContext({ self, caches: { open: async () => cache }, fetch: async () => ({ ok: true, type: 'basic', clone() { return this; } }), URL, setTimeout, clearTimeout, Promise, AbortController });
   vm.runInContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), ctx);
   const waits = [];
   let answer;
