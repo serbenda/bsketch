@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — Service worker: cache-first shell, network-first navigations, aborted timeout
+- **Phase / issue:** P31
+- **What:** `sw.js` now serves the versioned shell (modules, CSS, font, icon) cache-first with a background
+  revalidate (stale-while-revalidate), and only navigations are network-first (cached page as fallback). The 5s
+  timeout is a real `AbortController` (`fetchWithTimeout`), not an ignored race promise, so a slow/captive link no
+  longer holds a fetch open. VERSION kept at `sketch-v28` (the cached file list is unchanged).
+- **Why:** The old handler was network-first for every asset with an un-aborted 5s timeout, so on a slow or
+  captive link a local-first offline app waited up to 5s per cached module before falling back — modules that are
+  already stored and never change within a version.
+- **Rejected:** Bumping VERSION (the instruction says bump only when the cached file list changes; it did not);
+  cache-first for navigations too (a deploy must be picked up, so navigations stay network-first).
+- **Files:** sw.js
+- **Commits:** this one.
+- **Tested:** `node --test` the "opens offline once it has loaded" e2e (second load through the worker, server
+  down, reload and a fresh address all serve the cached shell and font), pass.
+- **Pending:** the rest of P31.
+
 ## 2026-12-17 — Dialogs return focus to their opener; td-dialog scrolls; site safe-area insets
 - **Phase / issue:** P31
 - **What:** The menu, help and text-to-diagram dialogs now restore focus to the control that opened them

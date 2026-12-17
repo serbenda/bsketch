@@ -36,30 +36,55 @@ self.addEventListener('activate', (ev) => {
     .then(() => self.clients.claim()));
 });
 
-// Network first (to always get the latest version); if there is none, what was kept.
+// A fetch that is really abandoned after `ms` (an AbortController, not just an ignored timeout promise), so a slow
+// or captive link doesn't hold a request open.
+function fetchWithTimeout(req, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
+// Keeps a good response in the versioned cache (basic = same-origin). Opaque/cross-origin responses are not kept.
+function keep(cache, key, res) {
+  if (res && res.ok && res.type === 'basic') cache.put(key, res.clone()).catch(() => {});
+  return res;
+}
+
+// For a local-first offline app the cached shell must open at once, not wait on the network. So:
+//   - navigations (the site's page) are network-first, to pick up a new deploy, with the cached page as fallback;
+//   - everything else (the versioned shell: modules, CSS, font, icon) is cache-first and revalidated in the
+//     background (stale-while-revalidate), so a slow or captive link never delays the modules the page needs.
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // The site's page is kept under one key (with or without index.html or a query). Any other page opened in the
+  // tab (the portable file) keeps its own, so it never replaces the site offline.
+  const path = new URL(req.url).pathname;
+  const scope = new URL(self.registration.scope).pathname;
+  const isSite = req.mode === 'navigate' && (path === scope || path === `${scope}index.html`);
+  const key = isSite ? 'index.html' : req;
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    // The site's page is kept under one key (with or without index.html or a query). Any other page opened
-    // in the tab (the portable file) keeps its own, so it never replaces the site offline.
-    const path = new URL(req.url).pathname;
-    const scope = new URL(self.registration.scope).pathname;
-    const isSite = req.mode === 'navigate' && (path === scope || path === `${scope}index.html`);
-    const key = isSite ? 'index.html' : req;
-    try {
-      const res = await Promise.race([
-        fetch(req),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
-      ]);
-      // The worker is kept alive until the copy is written (it could be stopped as soon as the page has its answer).
-      if (res.ok && res.type === 'basic') ev.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-      return res;
-    } catch (e) {
-      const hit = await cache.match(key, { ignoreSearch: true });
-      if (hit) return hit;
-      throw e;
+    if (isSite) {
+      try {
+        // The worker is kept alive until the copy is written (it could be stopped once the page has its answer).
+        const res = await fetchWithTimeout(req, 5000);
+        ev.waitUntil(Promise.resolve(keep(cache, key, res)));
+        return res;
+      } catch (e) {
+        const hit = await cache.match(key, { ignoreSearch: true });
+        if (hit) return hit;
+        throw e;
+      }
     }
+    const hit = await cache.match(key, { ignoreSearch: true });
+    const fresh = fetchWithTimeout(req, 5000).then((res) => keep(cache, key, res), () => null);
+    if (hit) {
+      ev.waitUntil(fresh); // update for next time, but don't make this request wait
+      return hit;
+    }
+    const res = await fresh;
+    if (res) return res;
+    throw new Error('offline');
   })());
 });
