@@ -41,7 +41,7 @@ export function fontReady(doc) {
 // MAX_IMAGE_SIDE), is never decoded, on screen or in an export: it stays a grey box. (A small file can claim a huge
 // size: a very compressible PNG of 30000 × 30000 would need some 3.6 GB decoded and crash the tab.) An editor that
 // is destroyed forgets its pictures (forgetPictures). Exports don't keep pictures in this cache, but a decode they
-// start reserves its pixels under the same ceiling (reserveFor), so a cache decode and an export decode together
+// start reserves its pixels under the same ceiling (reserveExport), so a cache decode and an export decode together
 // never pass it; the reservation is released once the picture has been painted.
 export const PICTURE_CACHE_PIXELS = 2 ** 27; // about 134 million pixels, some 512 MB decoded
 export const PICTURE_CEILING = 2 * PICTURE_CACHE_PIXELS;
@@ -57,7 +57,7 @@ let cachedPixels = 0;
 // consume memory while decoding and painting. It is counted against the ceiling alongside cachedPixels, so a cache
 // decode and an export decode can never overlap past PICTURE_CEILING.
 let reserved = 0;
-let bigDecode = null; // the decode of a picture over 50 megapixels under way (a promise that never rejects), if any
+let bigDecode = null; // the one >50 MP decode under way: a cache decode's promise, or an export's reservation token
 let retry = null;
 const notYet = Object.freeze({ img: null, ready: false, failed: false }); // waiting for room: a grey box for now
 const waiting = new Set();
@@ -109,27 +109,53 @@ function trimPictures(px) {
   }
 }
 // Whether `px` more pixels fit under the ceiling right now, counting both the cache and export reservations. A big
-// picture (over 50 MP) also needs the one-big-at-a-time slot free.
+// picture (over 50 MP) also needs the one-big-at-a-time slot free. A pure check: it evicts nothing.
 function fits(px, big) {
-  trimPictures(px);
   return cachedPixels + reserved + px <= PICTURE_CEILING && (!big || !bigDecode);
 }
-// Whether a cache decode of `px` pixels may start now (synchronous: no room → a grey box, tried again later).
+// Whether a cache decode of `px` pixels may start now (synchronous: no room → a grey box, tried again later). It
+// trims pictures not painted lately, but never evicts an on-screen one (trimPictures keeps the recent ones).
 function admit(px, big) {
+  trimPictures(px);
   return fits(px, big);
 }
-// Reserves `px` for an export decode, waiting until it fits with everything else (the same ceiling as the cache).
-// trimPictures runs each round, so once pictures painted a while ago age out, room always opens — the wait is
-// bounded, never a deadlock. Released with releaseReserved() once the picture has been painted.
-async function reserveFor(px, big) {
-  while (!fits(px, big)) await Promise.race([waitRoom(), delay(RETRY_MS)]);
-  reserved += px;
+// Evicts the least-recently-painted SETTLED pictures — regardless of how recently painted — until `px` more pixels
+// fit, or only in-flight ones are left. Used by an export waiting for room: unlike trimPictures it ignores
+// RECENT_MS, so a scene repainting every frame (an animation) can't starve a queued export forever. In-flight
+// decodes are never evicted (their memory is still being used).
+function evictSettled(px) {
+  for (const [data, p] of pictures) {
+    if (cachedPixels + reserved + px <= PICTURE_CEILING) break;
+    if (!p.settled) continue;
+    pictures.delete(data);
+    cachedPixels -= p.px;
+  }
 }
-function releaseReserved(px) {
-  reserved -= px;
-  tellRoom();
+// Reserves `px` for an export decode and claims the one-big-at-a-time slot if it is a big picture, waiting until it
+// fits with everything else (the same ceiling as the cache). Evicts settled pictures to make room, then — only if
+// in-flight decodes still hold the budget — waits for them to settle; the wait is bounded, never a deadlock. The
+// reservation and the big-slot claim happen together, with no await between the fit check and the claim, so two
+// concurrent exports can never both reserve a big one. Returns an idempotent release() to call once painted.
+async function reserveExport(px, big) {
+  for (;;) {
+    evictSettled(px);
+    if (fits(px, big)) {
+      reserved += px;
+      const token = big ? {} : null;
+      if (token) bigDecode = token;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        reserved -= px;
+        if (token && bigDecode === token) bigDecode = null;
+        tellRoom();
+      };
+    }
+    await Promise.race([waitRoom(), delay(RETRY_MS)]);
+  }
 }
-// Marks a decode of a picture over 50 megapixels as the one under way until `done` settles.
+// Marks a cache decode of a picture over 50 megapixels as the one under way until `done` settles.
 function holdBig(done) {
   bigDecode = done;
   done.then(() => { if (bigDecode === done) { bigDecode = null; tellRoom(); } });
@@ -187,21 +213,25 @@ function picture(data) {
   return p;
 }
 // One picture decoded for an export, outside the cache but under the SAME ceiling (null: a grey box). Its pixels
-// are reserved before decoding and released by the returned release() once the caller has painted it, so a cache
-// decode and an export decode together can never exceed PICTURE_CEILING.
+// (and the big slot, if over 50 MP) are reserved before decoding and released by the returned release() once the
+// caller has painted it — so a cache decode and an export decode together can never exceed PICTURE_CEILING, and at
+// most one big decode runs at a time. The reservation is released exactly once on every path: a decode or
+// construction failure here, and a release() the caller calls after painting (idempotent, so a throw mid-paint
+// that still releases, plus the normal release, is safe).
 async function decodeOnce(data) {
   const size = imageSize(data);
   if (!isImageData(data) || typeof Image === 'undefined' || !decodable(size)) return null;
   const px = size.w * size.h;
   const big = !imageFits(data);
-  await reserveFor(px, big); // waits until this export's pixels fit with the cache and other reservations
-  const img = new Image();
-  img.src = data;
-  const done = img.decode().then(() => true, () => false);
-  if (big) holdBig(done);
-  if (await done) return { img, ready: true, release: () => { img.src = ''; releaseReserved(px); } };
-  img.src = '';
-  releaseReserved(px);
+  const release = await reserveExport(px, big); // reserves px and claims the big slot; idempotent release
+  let img = null;
+  const finish = () => { if (img) img.src = ''; release(); };
+  try {
+    img = new Image();
+    img.src = data;
+    if (await img.decode().then(() => true, () => false)) return { img, ready: true, release: finish };
+  } catch { /* construction/decode threw: release below, exactly once */ }
+  finish();
   return null;
 }
 // Forgets pictures an editor owned (its current scene's files and its undo history's), given as a files object or
@@ -378,13 +408,18 @@ export function paintScene(ctx, scene, opts) {
   const steps = paintSteps(ctx, scene, opts);
   for (let r = steps.next(); !r.done;) r = steps.next(picture(r.value));
 }
-// For an export: every picture decoded in turn, outside the cache, and let go once painted.
+// For an export: every picture decoded in turn, outside the cache, and let go once painted. Painting runs in a
+// try/finally so a drawImage (or any paint) failure still releases the reservation — a leaked reservation would
+// block every later export until reload.
 async function paintSceneOnce(ctx, scene, opts) {
   const steps = paintSteps(ctx, scene, opts);
   for (let r = steps.next(); !r.done;) {
     const p = await decodeOnce(r.value);
-    r = steps.next(p);
-    if (p) p.release(); // lets the image go AND releases its reserved pixels
+    try {
+      r = steps.next(p); // paints this picture; may throw
+    } finally {
+      if (p) p.release(); // always lets the image go AND releases its reserved pixels (idempotent)
+    }
   }
 }
 

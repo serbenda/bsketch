@@ -222,6 +222,35 @@
   pass; live check pending at close.
 - **Pending:** the rest of P31.
 
+## 2026-12-17 — P31 adversarial 4th pass: fix starvation, reservation leak, and big-slot race in exports
+- **Phase / issue:** P31 (Codex adversarial 4th pass on commit 6cee770)
+- **What:** Three bugs in the export-reservation mechanism itself.
+  - [HIGH, render.js] Starvation: `reserveExport` now evicts the least-recently-painted SETTLED pictures with
+    `evictSettled` (ignoring RECENT_MS) to make room, then waits only on genuinely in-flight decodes — so a scene
+    repainting every frame can't keep a queued export waiting forever. `fits()` is now a pure check (no trim);
+    `admit()` (cache path) still trims with recency respected.
+  - [HIGH, render.js] Reservation leak on a paint exception: `paintSceneOnce` wraps the paint (`steps.next(p)`) in
+    try/finally and releases in the finally; `decodeOnce`'s release is idempotent (a `released` flag, so a
+    mid-paint throw that releases plus the normal release is safe) and all its post-reservation setup
+    (`new Image`/`src`/`decode`) is inside a try that releases exactly once on any failure.
+  - [MED, render.js] Big-slot race: `reserveExport` now claims the one-big-at-a-time slot (`bigDecode`) atomically,
+    in the same synchronous block as `reserved += px` with no await between the fit check and the claim, and the
+    idempotent release clears it — so two concurrent big exports can never both decode (the second waits).
+- **Why:** The 4th Codex pass showed the new reservation code could starve a queued export, leak the module-wide
+  `reserved` counter on a paint throw (blocking all later exports until reload), and let concurrent exports start
+  more than one >50 MP decode.
+- **Rejected:** Keeping trimPictures for the export wait (its recency rule is the starvation cause); setting the
+  big slot in `holdBig` after `await reserveExport` (the await is exactly the race window — the claim must be in
+  reserveExport).
+- **Files:** js/render.js, tests/audit.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test` — three new unit regressions: a near-ceiling cache repainted continuously still lets an
+  export complete; a drawImage that throws mid-export releases the reservation and a later export still works;
+  two concurrent big exports never decode at once. `npm test` 107; `npm run test:e2e` 55; Semgrep clean;
+  records/guard/hooks and the portable build pass.
+- **Pending:** the one deferred orphan edge (per-editor reference counting) from the 3rd pass remains; see the
+  phase's Out list. The coordinator will run a final Codex pass.
+
 ## 2026-12-17 — P31 adversarial 3rd pass: one ceiling for cache+export decodes; destroy forgets history pictures
 - **Phase / issue:** P31 (Codex adversarial 3rd pass)
 - **What:** Closed the last two decode-accounting gaps.

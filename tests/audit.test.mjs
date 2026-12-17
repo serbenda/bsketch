@@ -534,6 +534,84 @@ test('an export decode and a forgotten cache decode share one ceiling (export wa
   }
 });
 
+const exportScene = (list) => ({ ...E.emptyScene(), elements: list.map((_, i) => ({ ...E.createElement('image', i * 10, 0), w: 10, h: 10, fileId: `p${i}` })), files: Object.fromEntries(list.map((d, i) => [`p${i}`, d])) });
+
+test('a queued export is not starved by a continuously repainted near-ceiling cache', async () => {
+  globalThis.Image = class { decode() { return Promise.resolve(); } }; // decodes settle at once
+  let clock = 0;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  const cacheImgs = Array.from({ length: 6 }, (_, i) => pngOf(6000, 6700 + i)); // ~40 MP each → ~241 MP
+  try {
+    // Fill the cache near the ceiling with settled pictures, all painted "now" so trimPictures (which keeps the
+    // recent ones) would never evict them — an animation repainting every frame keeps them recent forever.
+    paintScene(fakeCtx(), exportScene(cacheImgs), { width: 1e6, height: 1e6 });
+    await flush();
+    assert.ok(pictureCache().pixels >= 6 * 6000 * 6700, 'cache near the ceiling, settled');
+    paintScene(fakeCtx(), exportScene(cacheImgs), { width: 1e6, height: 1e6 }); // repaint: still all "recent"
+    // The export must complete: it evicts settled entries regardless of recency to make room.
+    const out = [];
+    assert.equal(await toImageBlob(fakeDoc(out), exportScene([pngOf(6000, 6000)]), { padding: 0 }), 'blob', 'the export is not starved');
+    assert.equal(out.length, 1, 'it painted its picture');
+    assert.ok(pictureCache().pixels <= PICTURE_CEILING);
+  } finally {
+    Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true });
+    delete globalThis.Image;
+    forgetPictures(exportScene(cacheImgs).files);
+  }
+});
+
+test('a paint exception during an export releases its reservation, and a later export still works', async () => {
+  globalThis.Image = class { decode() { return Promise.resolve(); } };
+  const throwingDoc = () => {
+    const ctx = new Proxy({ measureText: () => ({ width: 10 }), drawImage: () => { throw new Error('paint boom'); } }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+    return { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toBlob: (cb) => cb('blob') }) };
+  };
+  try {
+    await assert.rejects(toImageBlob(throwingDoc(), exportScene([pngOf(6000, 6000)]), { padding: 0 }), /paint boom/);
+    assert.equal(pictureCache().pixels, 0, 'the reservation is released even though painting threw');
+    const out = [];
+    assert.equal(await toImageBlob(fakeDoc(out), exportScene([pngOf(6000, 6000)]), { padding: 0 }), 'blob', 'a later export still works');
+    assert.equal(out.length, 1);
+    assert.equal(pictureCache().pixels, 0, 'and leaves nothing behind');
+  } finally {
+    delete globalThis.Image;
+  }
+});
+
+test('two concurrent big (>50 MP) exports never decode at the same time (one big slot)', async () => {
+  const started = [];
+  const resolvers = new Map();
+  let inFlight = 0;
+  let most = 0;
+  globalThis.Image = class {
+    decode() { started.push(this.src); inFlight += 1; most = Math.max(most, inFlight); const src = this.src; return new Promise((res) => resolvers.set(src, () => { inFlight -= 1; res(); })); }
+  };
+  const bigA = pngOf(8000, 7600); // ~60 MP, over 50 → big
+  const bigB = pngOf(8000, 7700); // ~61 MP, over 50 → big
+  try {
+    const outA = [];
+    const outB = [];
+    const expA = toImageBlob(fakeDoc(outA), exportScene([bigA]), { padding: 0 });
+    const expB = toImageBlob(fakeDoc(outB), exportScene([bigB]), { padding: 0 });
+    await flush();
+    assert.deepEqual(started, [bigA], 'only the first big export decodes; the second waits for the slot');
+    assert.equal(most, 1, 'at most one big decode active');
+    resolvers.get(bigA)(); // finish A's decode → it paints and releases the slot
+    await flush();
+    assert.ok(started.includes(bigB), 'the second starts once the first released the slot');
+    assert.equal(most, 1, 'still never two big decodes at once');
+    resolvers.get(bigB)();
+    await Promise.all([expA, expB]);
+    assert.equal(most, 1);
+    assert.equal(pictureCache().pixels, 0, 'both released');
+  } finally {
+    for (const r of resolvers.values()) r();
+    await flush();
+    delete globalThis.Image;
+  }
+});
+
 test('pictures: a size past the ceiling or the side limit is never decoded, on screen or in an export; up to it, it is', async () => {
   const started = [];
   globalThis.Image = class {
