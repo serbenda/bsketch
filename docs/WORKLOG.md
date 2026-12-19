@@ -16,23 +16,49 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Keep P32 scoped: honest lock claims, defer editor-wide lock to P33
+- **Phase / issue:** P32 (and new P33)
+- **What:** Docs only, no code change. Softened P32's wording so it no longer claims a complete lock invariant:
+  the WORKLOG and the phase Result now say P32 guarantees only that the accessible list never shows or selects a
+  locked element as editable and that the common edit sinks skip locked elements as defense-in-depth, and state
+  explicitly that P32 introduces no new lock bypass versus before it. Recorded **P33 — enforce the element lock
+  across the editor** (deferred, not implemented) for the three pre-existing editor-wide gaps a later Codex pass
+  found (`syncBindings` moving a locked attached arrow, js/editor.js ~452; post-delete leftover selection exposing
+  endpoint/bend/text/frame edits, ~2188–2207; group/ungroup rewriting locked members, ~1720–1735), recommending a
+  single central effective-lock guard. Added the P33 phase stub, a ROADMAP row and a STATE "next" entry.
+- **Why:** Chasing every editor-wide lock gap inside an accessibility phase is scope creep, and the docs must not
+  overclaim a lock invariant the code does not fully provide; the gaps are real but pre-date P32 and belong in
+  their own phase.
+- **Rejected:** Implementing the three lock fixes in P32 (scope creep — they are editor-wide, not list-specific);
+  leaving the "now holds on both paths" claim (it overstated what P32 delivers).
+- **Files:** docs/WORKLOG.md, docs/phases/P32-accessible-scene-model.md, docs/phases/P33-enforce-element-lock.md,
+  docs/ROADMAP.md, docs/STATE.md
+- **Commits:** this one.
+- **Tested:** docs only; reran the full suites to confirm still green — `npm test` 116, `npm run test:e2e` 60,
+  Semgrep p/default clean, check-records (STATE 122/150), test-check-records, test-guard, test-githooks, portable
+  build (523 KB).
+- **Pending:** owner reviews and pushes the P32 PR; P33 awaits its own approval.
+
 ## 2026-12-19 — Enforce the element lock at the mutation boundary; sync a marquee that becomes a pinch
 - **Phase / issue:** P32
 - **What:** (engine) Two more fixes from Codex's confirmation pass.
-  (1) A locked element is now never deleted, moved, resized, rotated, restyled or reordered — enforced at each
-  mutation (`removeIds`, `moved`, `setStyle`, the resize/rotate/`[`/`]`/Alt-arrow paths, `reorder`) — so a locked
-  member pulled into `selected` through an unlocked group-mate (on the canvas via Ctrl+A/click, or through the
-  list) survives. The list also never shows a locked element as selected (its `aria-selected` stays false even
-  when the group is highlighted). This closes the group-overrides-lock hole on BOTH the list and the canvas.
+  (1) Added defense-in-depth lock guards at the common mutations (`removeIds`, `moved`, `setStyle`, the
+  resize/rotate/`[`/`]`/Alt-arrow paths, `reorder`): a locked element pulled into `selected` through an unlocked
+  group-mate (on the canvas via Ctrl+A/click, or through the list) is skipped by delete/move/resize/rotate/
+  restyle/reorder. The list also never shows a locked element as selected (its `aria-selected` stays false even
+  when the group is highlighted). This reduces the long-standing group-overrides-lock bypass; it does **not** make
+  lock enforcement complete across the editor (see P33 below).
   (2) When a first pointer's marquee (which changed/cleared the selection) becomes a pinch on the second pointer,
   the conversion now flushes the live region and the list (`announce()`), instead of leaving them at pre-gesture
   values.
-- **Why:** The lock invariant — a locked element is never deleted/moved/restyled, however it was selected — must
-  hold regardless of grouping or entry path; and a screen reader must never be shown a selection the canvas has
-  already changed, even when a gesture turns into a pinch.
+- **Why:** The accessible list must never present or edit a locked element, and should not be a new way around the
+  lock; the mutation guards also strictly reduce the editor's existing group-overrides-lock bypass. A screen
+  reader must never be shown a selection the canvas has already changed, even when a gesture turns into a pinch.
+  (Full editor-wide lock enforcement is out of scope for this accessibility phase — tracked as P33.)
 - **Rejected:** Closing the lock in `expand()`/selection instead of at the mutation (would change selection-
   highlight semantics the canvas relies on, and is easy to miss a path); carrying a dirty flag through pinch end
-  (flushing at the marquee→pinch conversion is simpler and the pinch end changes no selection).
+  (flushing at the marquee→pinch conversion is simpler and the pinch end changes no selection); chasing every
+  remaining editor-wide lock gap inside P32 (scope creep — deferred to P33).
 - **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs, tests/e2e/cdp.mjs
 - **Commits:** this one.
 - **Tested:** `npm test` 116 (+1: a locked group-mate is never shown selected); `npm run test:e2e` 60 (+2: a

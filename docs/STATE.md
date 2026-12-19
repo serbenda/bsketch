@@ -104,7 +104,11 @@ Last updated: 2026-12-19
    editor is full-viewport.
 3. The larger audit follow-ups still deferred (P31's list, now that P32 did the accessible scene model): patch
    history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report.
-4. Fixes and small improvements as they come (2.x).
+4. [P33](phases/P33-enforce-element-lock.md) (deferred, not approved to implement): enforce the element lock across
+   the editor. P32 added defense-in-depth lock guards, but pre-existing editor-wide gaps remain (binding sync,
+   post-delete leftover selection handles + text/frame edit, group/ungroup rewriting locked members) — centralize
+   effective-lock preservation instead of patching per sink.
+5. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
 - **Owner:** P30's finding 4, the Pages workflow's `workflow_dispatch` without a `main` guard (`.github/`, owner-only):

@@ -144,11 +144,20 @@ exactly as P31 documented. No new entry point → no new THREAT_MODEL row expect
   `selected` to a Set so a 20,000-element scene stays O(n); and the `{type}: {text}` / `locked` seam strings are
   complete across the eight languages. Regressions added (unit + e2e). `npm test` 115, `npm run test:e2e` 58.
 - **Review follow-up 2 (2026-12-19):** Codex's confirmation pass cleared the signature/i18n/O(n)/contracts and
-  found two more, both fixed (WORKLOG "Enforce the element lock at the mutation boundary…"): the element lock is
-  now enforced at every mutation (delete, move, resize, rotate, restyle, reorder), so a locked member pulled into
-  the selection through an unlocked group-mate — on the canvas or through the list — is never changed, and the
-  list never shows a locked element as selected; and a marquee that becomes a pinch now flushes the selection to
-  the live region and the list. Regressions added (unit + e2e, with a CDP touch helper). `npm test` 116,
-  `npm run test:e2e` 60. The lock invariant "a locked element is never deleted/moved/restyled, however selected"
-  now holds on both the list and the canvas paths.
+  found two more, both addressed (WORKLOG "… mutation boundary; sync a marquee that becomes a pinch"): the
+  accessible list never shows or selects a locked element as editable, and delete/move/resize/rotate/restyle/
+  reorder now skip locked elements as defense-in-depth (reducing the pre-existing group-overrides-lock bypass);
+  and a marquee that becomes a pinch now flushes the selection to the live region and the list. Regressions added
+  (unit + e2e, with a CDP touch helper). `npm test` 116, `npm run test:e2e` 60.
+- **Lock enforcement — honest scope:** this phase does **not** deliver a complete lock invariant. What P32
+  guarantees is narrow: the off-screen list refuses to make a locked element the editable selection and never
+  shows one as selected, and the common edit sinks skip locked elements. FULL editor-wide lock enforcement is
+  pre-existing and incomplete — a later confirmation pass found more lock gaps that predate P32 (attached-arrow
+  binding sync, post-delete leftover selection exposing endpoint/bend/text/frame edits, and group/ungroup
+  rewriting locked members). Those are not P32's to fix; they are deferred to **P33 — enforce the element lock
+  across the editor** (see ROADMAP / STATE).
+- **No new bypass from P32:** P32 introduces no new way around the lock relative to before it. The list refuses to
+  directly select a locked element (`focusListItem` skips it), and the only paths that put a locked element into
+  `selected` (group expansion via a selected unlocked group-mate) pre-date P32; the new mutation guards only
+  reduce, never widen, what a locked element is exposed to.
 - **PR:** # (the agent doesn't push; the owner reviews and pushes)
