@@ -1,9 +1,9 @@
 # P33 — Enforce the element lock across the editor
 
 - **Stage:** after 2.0 (fixes)
-- **Status:** 🚧 in progress
+- **Status:** ✅ done (on `development`, not yet in a PR)
 - **Issue:** —
-- **Dates:** 2026-12-19 → —
+- **Dates:** 2026-12-19 → 2026-12-19
 - **Owner approvals:** 2026-12-19 — the owner asked to continue the backlog and start P33 (the editor-wide
   lock-enforcement gaps P32 deferred).
 
@@ -35,12 +35,13 @@ These are pre-existing, editor-wide lock-enforcement gaps unrelated to the acces
 one-by-one inside the accessibility phase (P32) was scope creep. Grouped here so they can be designed together
 (one central guard) rather than patched per sink.
 
-## Acceptance criteria (proposed)
-- [ ] A locked element survives every edit path: binding sync, selection handles (endpoint/bend/resize/rotate),
-  text/frame editing, group/ungroup, reorder and delete — covered by tests.
-- [ ] One central effective-lock guard, not N scattered checks; `scene.js` contracts unchanged; additive for the
-  Snowlog copy.
-- [ ] `npm test` + `npm run test:e2e` green.
+## Acceptance criteria
+- [x] A locked element survives every edit path: binding sync, selection handles (endpoint/bend/resize/rotate),
+  text/frame editing, group/ungroup, reorder and delete — covered by tests (9 unit + 4 e2e).
+- [x] One central effective-lock guard (`enforceLock`), not N scattered checks; the editor's single mutation
+  boundary (`update`, and now `reorder`) routes through it; `scene.js` contracts unchanged; additive for the
+  Snowlog copy (a new export + a DOM-free guard).
+- [x] `npm test` (125) + `npm run test:e2e` (64) green.
 
 ## Plan
 To be proposed and approved before any code (per AGENTS.md).
@@ -51,4 +52,51 @@ None expected (no new entry point); tightening an existing control.
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
+- **What was done:** in two commits (plan, then the feature). Added one central effective-lock guard and routed
+  every mutation through it, instead of the previous scattered per-sink checks:
+  - New exported pure function `enforceLock(prev, proposed)` (DOM-free, unit-tested): it runs binding sync, then
+    restores any element whose EFFECTIVE lock is set both before and after the change to its previous object, and
+    re-inserts any effective-locked element a proposal dropped (deletion safety net). The editor's single
+    mutation boundary `update()` now calls it in place of bare `syncBindings`, and `reorder` was routed through
+    `update` too, so no path bypasses the guard.
+  - **Effective-lock rule (documented in the code):** an element's own `locked` flag, OR a bound text (a `text`
+    with a `containerId`) whose container is locked — a bound text has no independent existence, so it is locked
+    with its shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does
+    not lock it (you may still edit the connector — the locked shape never moves). A lock/unlock toggle passes
+    through (an element whose `locked` flag itself changes is not "locked both before and after").
+  - **Gap 1 — binding sync (`syncBindings`, was js/editor.js:~452):** a locked connector bound to an *unlocked*
+    shape no longer follows when that shape moves — the lock wins over binding sync and the connector keeps its
+    geometry. **Policy for deleting a locked connector's target:** deleting the (unlocked) target is allowed; the
+    locked connector keeps its frozen geometry and only loses the dangling binding reference to the removed
+    element (`enforceLock` strips a `startId`/`endId` that is no longer present).
+  - **Gap 2 — post-delete leftover selection (was js/editor.js:~2188–2207):** the handle `frame()` is now built
+    from the *editable* (non-locked) part of the selection, so a locked element never gets resize/rotate/endpoint/
+    bend handles; the dashed highlight is still drawn for the whole selection (locked members included). `[`/`]`
+    rotate bails when there is no editable frame, and Enter-to-edit (text/frame/container) is gated by
+    `!isLocked`. A locked element can no longer be the editable primary.
+  - **Gap 3 — group/ungroup (was js/editor.js:~1720–1735):** `groupSelected`/`ungroupSelected` exclude locked
+    members (the group forms among the unlocked units; a locked member keeps its own `group`), and the central
+    guard backs it.
+  - P32's selection-highlight semantics are kept: a group outline may still visually include a locked member;
+    the invariant is about MUTATION, not what is drawn selected. A wholly-unlocked selection is unchanged.
+- **How it was tested:** `npm test` 125 (9 new enforce-lock unit tests: move freeze; non-locked still editable;
+  lock/unlock toggle pass-through; locked connector vs a moving target, with the unlocked control that *does*
+  follow; target-deletion drops the dangling ref and keeps geometry; bound-text-under-locked-container; group/
+  ungroup locked member; delete re-insert keeping order; a brand-new element kept alongside a restored locked
+  one). `npm run test:e2e` 64 in Chrome (4 new, all via the canvas Ctrl+A / accessible-list path: a locked
+  connector frozen while its target moves and when the target is deleted; a locked text leftover that Enter does
+  not edit and that unlocks cleanly; a locked line leftover that `[`/`]` and Alt+Arrow cannot rotate or resize;
+  ungroup and reorder sparing a locked group member). Semgrep p/default clean; `scripts/check-records.sh`,
+  `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh` pass; portable build OK (529 KB, 12 modules).
+  `scene.js` serialize/parse `over_limits` and `mergeScenes` `conflict`/`limit` contracts untouched. (shellcheck
+  isn't installed on this machine; no shell script changed.)
+- **What was left out and why:** pointer-driven endpoint/bend handles on a locked leftover are covered by the
+  central mutation guard (unit) and the editable-frame change (review) rather than a coordinate-based e2e: the
+  editor auto-fits the view on load, so injected-scene pixel coordinates are unreliable, and the observable
+  outcome is identical whether a handle is hidden or merely inert. The e2e covers the keyboard entries to the
+  same handle logic (`[`/`]`, Alt+Arrow) plus Enter-to-edit.
+- **Snowlog re-copy:** engine file changed — `js/editor.js` (the new `enforceLock` export, `update` routed
+  through it, `reorder` routed through `update`, the `editable()`-based handle frame and highlight split, the
+  Enter/`[`/`]` lock gates, the group/ungroup exclusions). All additive and copy-clean: `enforceLock` is a new
+  export inherited on re-copy; no existing engine API, `scene.js` contract, or UI string changed; no CSS change.
+- **PR:** # (the agent doesn't push; the owner reviews and pushes)

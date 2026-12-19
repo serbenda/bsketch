@@ -42,8 +42,9 @@
   shape (over-blocking — you may still edit the connector; only its own lock freezes it); removing the P32
   defense-in-depth sink checks (several are load-bearing for selection/stacking bookkeeping, e.g. `removeIds` must
   know which ids are actually gone, and `reorder`'s `moving` set — kept them, now backed by the one guard).
-- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
-- **Commits:** this one.
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs; then the close-phase docs
+  (docs/phases/P33-*.md Result + acceptance, STATE, ROADMAP, CHANGELOG, THREAT_MODEL review line).
+- **Commits:** the `feat:` implementation, then a `docs:` close-phase commit.
 - **Tested:** `npm test` 125 (9 new enforce-lock unit tests: move freeze, non-locked still editable, lock/unlock
   toggle pass-through, locked connector vs moving target with the unlocked control, target-deletion drops the
   dangling ref, bound-text-under-locked-container, group/ungroup locked member, delete re-insert keeping order,
@@ -53,10 +54,11 @@
   Ctrl+A/list path). Semgrep p/default clean; portable build OK (529 KB, 12 modules). `scene.js` serialize/parse
   `over_limits` and `mergeScenes` `conflict`/`limit` untouched. (shellcheck not installed on this machine; no
   shell script changed.)
-- **Pending:** close the phase (Result + acceptance boxes), update STATE/ROADMAP/CHANGELOG. Pointer-driven
-  endpoint/bend handles on a locked leftover are covered by the central mutation guard and the editable-frame
-  change (unit + review) rather than a coordinate-based e2e, since the auto-fit view makes injected-scene pixel
-  coordinates unreliable and the mutation outcome is identical whether a handle is hidden or inert.
+- **Pending:** the owner reviews and pushes. Snowlog inherits `enforceLock` on the next engine re-copy (additive,
+  no contract change). Pointer-driven endpoint/bend handles on a locked leftover are covered by the central
+  mutation guard and the editable-frame change (unit + review) rather than a coordinate-based e2e, since the
+  auto-fit view makes injected-scene pixel coordinates unreliable and the mutation outcome is identical whether a
+  handle is hidden or inert.
 
 ## 2026-12-19 — Plan P33: enforce the element lock across the editor
 - **Phase / issue:** P33

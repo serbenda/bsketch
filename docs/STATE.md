@@ -13,6 +13,10 @@ Last updated: 2026-12-19
 - **Working branch:** `development`
 
 ## Current work
+- [P33](phases/P33-enforce-element-lock.md) done on `development` (not pushed): the element lock is now a true
+  editor-wide invariant — one central guard (`enforceLock`) at the mutation boundary freezes any effective-locked
+  element (its own `locked`, or a bound text under a locked container), closing the binding-sync, leftover-handle
+  and group/ungroup gaps P32 deferred. Additive; engine file editor.js goes to Snowlog on re-copy (R-004).
 - [P32](phases/P32-accessible-scene-model.md) done on `development` (not pushed): an accessible, navigable scene
   model for screen readers (an off-screen ARIA listbox of the elements with meaningful names, kept in sync; arrow
   keys move the selection) and `role="application"` scoped to the drawing surface — the P25-accepted gap
@@ -26,6 +30,9 @@ Last updated: 2026-12-19
   owner tries it on a tablet with a stylus before the release.
 
 ## Recently done
+- [P33](phases/P33-enforce-element-lock.md): the element lock made a true invariant via one central guard
+  (`enforceLock`), not scattered checks; a locked element is never moved, resized, rotated, bent, re-bound,
+  restyled, re-grouped, reordered or deleted, however selected. Additive export. `npm test` 125, e2e 64.
 - [P32](phases/P32-accessible-scene-model.md): a screen-reader-navigable list of the drawing's elements (named
   from type + text + frame/group), kept in sync with the scene and the selection, with arrow-key navigation that
   moves the selection; `role="application"` scoped to the drawing surface. Additive engine export `sceneModel`.
@@ -104,10 +111,8 @@ Last updated: 2026-12-19
    editor is full-viewport.
 3. The larger audit follow-ups still deferred (P31's list, now that P32 did the accessible scene model): patch
    history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report.
-4. [P33](phases/P33-enforce-element-lock.md) (deferred, not approved to implement): enforce the element lock across
-   the editor. P32 added defense-in-depth lock guards, but pre-existing editor-wide gaps remain (binding sync,
-   post-delete leftover selection handles + text/frame edit, group/ungroup rewriting locked members) — centralize
-   effective-lock preservation instead of patching per sink.
+4. Snowlog inherits P33's `enforceLock` on the next engine re-copy (R-004): a new export + a DOM-free guard in
+   editor.js, no contract or API change, so no embedder change is needed.
 5. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
