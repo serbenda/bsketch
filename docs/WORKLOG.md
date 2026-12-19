@@ -16,6 +16,25 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Close P32
+- **Phase / issue:** P32
+- **What:** Closed P32: its Result and acceptance criteria filled in and Status set to ✅; STATE's Current work,
+  Recently done and Next updated (the accessible scene model dropped from the deferred follow-ups); a P32 row
+  added to ROADMAP; the CHANGELOG's Unreleased given P32's user-visible Added line; and THREAT_MODEL's review line
+  dated 2026-12-19 to note no new entry point (the list renders already-validated scene text and UI strings with
+  `textContent`).
+- **Why:** The accessibility work is done and fully verified, so the project's written memory records the state
+  before the owner reviews and pushes it.
+- **Rejected:** A CHANGELOG entry per commit (the format wants one grouped set per phase, written from the
+  Result); a new THREAT_MODEL row (no new entry point, so the existing injection row's note is enough).
+- **Files:** docs/phases/P32-accessible-scene-model.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md,
+  docs/THREAT_MODEL.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE within 150 lines). Full suites this round: `npm test` 113,
+  `npm run test:e2e` 56, Semgrep p/default clean, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`
+  pass, portable build OK (520 KB, 12 modules); scene.js contracts unchanged.
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004).
+
 ## 2026-12-19 — An accessible, navigable scene model for screen readers
 - **Phase / issue:** P32
 - **What:** (engine) Added `sceneModel(elements, { t, selected, limit })`, a pure export that turns the scene into

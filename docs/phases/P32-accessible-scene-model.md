@@ -1,9 +1,9 @@
 # P32 — An accessible scene model for screen readers
 
 - **Stage:** after 2.0 (audit follow-ups)
-- **Status:** ⏳ in progress
+- **Status:** ✅ done (on `development`, not yet in a PR)
 - **Issue:** —
-- **Dates:** 2026-12-19 → —
+- **Dates:** 2026-12-19 → 2026-12-19
 - **Owner approvals:** 2026-12-19 "start working through the audit's deferred follow-ups" — this is the
   P25-accepted accessibility gap (audit finding 2.1: the canvas exposes no accessible scene to screen readers),
   chosen first for its value.
@@ -55,19 +55,19 @@ navigable document.
   elements changes; keep it bounded for large drawings.
 
 ## Acceptance criteria
-- [ ] The accessibility tree exposes a labelled list of the drawing's elements with meaningful names
+- [x] The accessibility tree exposes a labelled list of the drawing's elements with meaningful names
   (type + text + membership), in reading order (e2e over the real AX tree).
-- [ ] The list reflects the selection (`aria-selected`) and stays in sync on add/move/edit/delete and undo/redo
+- [x] The list reflects the selection (`aria-selected`) and stays in sync on add/move/edit/delete and undo/redo
   (unit + e2e).
-- [ ] The list is keyboard-reachable; arrow keys move through it and move the editor's selection to the element
+- [x] The list is keyboard-reachable; arrow keys move through it and move the editor's selection to the element
   reached, without breaking the canvas keyboard interactions (e2e).
-- [ ] `role="application"` is on the drawing surface only; the editor root is a navigable `group` (e2e).
-- [ ] `sceneModel` names, order and selection reflection are covered by unit tests, including re-building after a
+- [x] `role="application"` is on the drawing surface only; the editor root is a navigable `group` (e2e).
+- [x] `sceneModel` names, order and selection reflection are covered by unit tests, including re-building after a
   mutation.
-- [ ] Every new UI string goes through `t` (English by default; passing a `t` map translates them) and is
+- [x] Every new UI string goes through `t` (English by default; passing a `t` map translates them) and is
   inserted as text.
-- [ ] `scene.js` serialize/parse `over_limits` and `mergeScenes` `conflict`/`limit` contracts are unchanged.
-- [ ] `npm test` and `npm run test:e2e` stay green; Semgrep p/default clean; the record and guard scripts and
+- [x] `scene.js` serialize/parse `over_limits` and `mergeScenes` `conflict`/`limit` contracts are unchanged.
+- [x] `npm test` and `npm run test:e2e` stay green; Semgrep p/default clean; the record and guard scripts and
   the portable build pass.
 
 ## Plan
@@ -98,9 +98,41 @@ exactly as P31 documented. No new entry point → no new THREAT_MODEL row expect
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
-- **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #
+- **What was done:** in three commits (plan, then two features):
+  - Scoped `role="application"` to the drawing surface: the stage (`.sk-stage`) is now the focusable
+    application with the keyboard help as its `aria-describedby`; the editor root is a labelled `group` and no
+    longer a tab stop; the `<canvas>` is `aria-hidden` (its pixels carry no structure). The keydown/copy/paste
+    listeners stay on the root and catch bubbling events; `focus()` and the internal focus calls target the
+    stage; a `.sk-stage:focus-visible` ring was added.
+  - Added the accessible scene model: `sceneModel(elements, { t, selected, limit })` (a pure, exported,
+    unit-tested function) that builds an ordered (reading-order, capped) list of the elements — bound texts
+    folded into their shape — each named by type + text + frame/group membership, with the selection reflected.
+    The editor renders it to a visually hidden ARIA `listbox` kept in sync on every structural change and on
+    selection change, with roving-tabindex keyboard navigation (Up/Down/Home/End select the element reached and
+    reveal it; Enter goes to it, Escape returns to the canvas; the list stops its keys propagating so the canvas
+    keyboard is untouched) and an overflow entry that opens search.
+  - New UI strings routed through the `t` seam (English by default, inserted as text), translated for the eight
+    languages.
+- **How it was tested:** `npm test` 113 (6 new scene-model unit tests: names, order, selection reflection, sync
+  after a mutation, cap/overflow, the `t` function/map seam); `npm run test:e2e` 56 in Chrome (1 new: the real
+  accessibility tree exposes the listbox with named options, the arrow keys move the editor's selection, and
+  deleting an element removes its option; `role="application"` on the stage and `group` on the root asserted).
+  Semgrep p/default clean; `scripts/check-records.sh`, `test-check-records.sh`, `test-guard.sh`,
+  `test-githooks.sh` pass; portable build OK (520 KB, 12 modules). `scene.js` not touched: its serialize/parse
+  `over_limits` and `mergeScenes` `conflict`/`limit` contracts are unchanged. (shellcheck isn't installed on this
+  machine; no shell script changed.)
+- **What was left out and why:** full editing-by-screen-reader of geometry (the list selects and reveals;
+  editing then uses the existing canvas keyboard commands) and a canvas "AT redraw" of the pixels (the listbox is
+  the textual representation; the canvas is decorative) — both deferred as noted in *Out*, along with the other
+  P31-deferred audit follow-ups.
+- **Lessons learned:** scoping `role="application"` without moving focus off the editor root would have risked a
+  screen reader intercepting the drawing arrow keys in browse mode; making the stage the focusable application
+  (keeping the listeners on the root, where events bubble) kept every existing keyboard walkthrough green with
+  only a selector change in the tests. Naming listbox options by text content (not `aria-label`) keeps user text
+  out of the i18n completeness scan while still naming each option.
+- **Snowlog re-copy:** engine files changed — `js/editor.js` (the `sceneModel` export, the off-screen listbox and
+  its keyboard navigation and selection sync, `role="application"` moved to the stage, `aria-hidden` canvas),
+  `js/i18n.js` (the new UI strings), `css/sketch.css` (`.sk-scene-list`, `.sk-stage:focus-visible`). All additive:
+  the `sceneModel` export and the new `t` keys are inherited on re-copy; Snowlog can pass its own `t` to translate
+  the new strings and otherwise needs no change (R-004).
+- **PR:** # (the agent doesn't push; the owner reviews and pushes)

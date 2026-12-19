@@ -3,9 +3,12 @@
 > What we protect, from whom, where the attacks come in and what stops them. `security-reviewer` checks each
 > change against it. A threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-12-17 (P31: no new entry point, dependency or network access; the big-picture decode now
+Last reviewed: 2026-12-19 (P32: no new entry point, dependency or network access; the accessible elements list
+renders the in-memory scene's already-validated text and English UI strings with `textContent`, adding no
+untrusted-data or markup path — it touches the "Script injection through drawing text" row only in showing the
+same validated text in one more place, still as text. P31: no new entry point; the big-picture decode now
 enforces the pixel ceiling the denial-of-service row already describes; the engine i18n seam substitutes only UI
-strings via `textContent`, adding no untrusted-data path)
+strings via `textContent`)
 
 ## What we protect (assets)
 | Asset | Why it matters | Sensitive? |
