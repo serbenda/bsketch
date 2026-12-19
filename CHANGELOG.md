@@ -33,6 +33,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   background).
 
 ### Fixed
+- **A locked element now stays truly locked, however you reach it**: it is never moved, resized, rotated, bent,
+  re-bound, restyled, re-grouped, reordered or deleted — including when it rides in through a selected group, when
+  a connector attached to it moves or is deleted, and when it is the only thing left selected after a delete
+  (which no longer exposes its handles or lets Enter edit it). A connector you locked keeps its shape even when the
+  shape it points to moves ([P33](docs/phases/P33-enforce-element-lock.md)).
 - **Nothing is cut when a drawing opens again**: a change that would pass what a drawing can hold (20,000 elements,
   5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures) is not done, and a notice
   says so; before, it was saved and silently cut the next time the drawing opened. Importing a library no longer

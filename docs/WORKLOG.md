@@ -16,6 +16,137 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Fix enforceLock: relative z-order anchoring, unlock a directly-locked bound text (confirmation pass)
+- **Phase / issue:** P33
+- **What:** (engine) Two MEDIUM bugs the Codex confirmation pass found in the new z-order/lock logic, fixed with
+  regressions. (1) Absolute-index anchoring reordered untouched survivors on a delete/insert: with `[A, L(locked),
+  B]`, deleting A proposed `[L, B]` but the numeric-index weave consumed B to fill index 0 before emitting L,
+  returning `[B, L]` (B pulled below the locked element) — and it defeated `addElement`'s "frames behind"
+  placement when a locked anchor sat at an early index. Fixed by splitting the two kinds of change:
+  a SAME-MEMBERSHIP change (reorder/move/restyle/lock toggle) still anchors each locked element at its prev index
+  with the rest flowing around it (explicit reorder works); an INSERT/DELETE now keeps the present elements in
+  their proposed order (the sink does not reorder, so a survivor is never pulled across an anchor) and re-inserts
+  any dropped locked element at its position RELATIVE to the surviving elements (prev order), so a prepended frame
+  still lands before the anchor and a deletion before the anchor doesn't drag a later element across it.
+  (2) "Unlock all" could not unlock a directly-locked bound text (own `locked===true`, valid in the format /
+  importable from Excalidraw): the unlock-toggle test excluded bound text, so step 3 re-locked it and, if its
+  container was also unlocked, it stayed silently locked and unselectable. Fixed by detecting removal of an
+  element's OWN `locked` flag regardless of bound-text status (container inheritance still keeps a bound text
+  protected while its container stays locked). Both kept O(n).
+- **Why:** The first fix had corrected the HIGH binding-sync-order bug but introduced a z-order regression and
+  missed a bound-text unlock path; a locked element silently changing stacking, dragging an untouched neighbour,
+  or a bound text that can never be unlocked are all correctness/trust defects in engine code Snowlog copies.
+- **Rejected:** Keeping one z-order path for both cases (the two cases genuinely want opposite things — an
+  explicit reorder lets unlocked cross a fixed anchor index, a delete must not pull survivors across), so the
+  split is the simplest correct design; a per-anchor scan to place dropped elements (would be O(n·anchors)) — a
+  single ordered flush keeps it O(n).
+- **Files:** js/editor.js, tests/editor.test.mjs
+- **Commits:** this one (updates the P33 feature).
+- **Tested:** `npm test` 136 (+5: delete before a locked anchor keeps survivor order; prepend a frame before the
+  anchor; trailing insert keeps the new element after the anchor; Unlock all clears a directly-locked bound text
+  with the container locked and with it unlocked). `npm run test:e2e` 64 in Chrome. Semgrep p/default clean;
+  portable build OK (532 KB, 12 modules); check-records, test-check-records, test-guard, test-githooks pass.
+  `scene.js` contracts untouched; licence markers intact.
+- **Pending:** the owner reviews and pushes; Snowlog inherits the corrected `enforceLock` on the next re-copy.
+
+## 2026-12-19 — Fix enforceLock: sync on the final membership, anchor locked z-order (adversarial pass)
+- **Phase / issue:** P33
+- **What:** (engine) Two bugs the Codex adversarial pass found in `enforceLock` itself, both fixed with their
+  counterexample tests. (1) [was HIGH] It ran `syncBindings` on the untrusted proposal BEFORE restoring locked
+  objects, so mutations leaked past the lock: a locked container with an unlocked bound arrow could end up with
+  the container frozen but the arrow left near its proposed position while keeping the binding, and deleting a
+  locked container stripped its bound text's `containerId` / a locked connector's `endId` via the proposal and
+  then re-inserted the container without repairing them (orphaned text, lost bindings). Reordered the guard: it
+  now (a) builds the canonical membership first — restore every protected element to its prev object and re-insert
+  any dropped locked element — then (b) runs `syncBindings` against that FINAL membership, then (c) re-freezes the
+  locked anchors and validates every binding reference (`containerId`/`startId`/`endId`) against the final set,
+  dropping only dangling ones. (2) [was MED] It didn't freeze locked z-order: array position IS z-order, and the
+  old code placed restored objects in the proposal's sequence (so sending an unlocked element behind a locked one
+  flipped the locked one) and its deletion branch discarded legitimate unlocked reorders and appended new elements
+  at the end. Now each locked element is a z-order ANCHOR (kept at its prev index) and the proposed unlocked/new
+  elements are woven around the anchors in their proposed relative order. Lock state is read from `prev`, so
+  lock/unlock toggles still pass through. Kept O(n) (maps + a single weave, no nested scans).
+- **Why:** The engine is copied into an end-to-end encrypted notes app; a lock that silently lets geometry,
+  bindings or stacking change — or orphans a bound text — is a correctness and trust defect, and the HIGH case
+  meant the proposal's untrusted geometry could reach the committed scene past the lock.
+- **Rejected:** Patching the symptoms (re-snapping the arrow, re-attaching the text) after the wrong-order sync —
+  the order itself was the bug; syncing on the final membership fixes all three at once. Forbidding an unlocked
+  element from ever changing index (over-blocking — unlocked elements must still reorder among themselves; only
+  the locked anchors' indices are fixed).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
+- **Commits:** this one (updates the P33 feature; the reorder e2e assertion was corrected to the new, correct
+  semantics — an unlocked element can no longer be sent behind a locked one).
+- **Tested:** `npm test` 131 (+6: unlocked arrow follows the frozen locked container not its proposed move; a
+  deleted locked container is re-inserted with its bound text and locked connector still attached; a locked
+  element keeps its z-order when an unlocked one is sent behind it; unlocked reorder around a locked anchor; the
+  deletion safety net keeps the unlocked reorder and a new element at its slot; a wholly-unlocked reorder is
+  unchanged). `npm run test:e2e` 64 in Chrome (the ungroup/reorder test now asserts the locked anchor is not
+  crossed). Semgrep p/default clean; portable build OK (530 KB, 12 modules); check-records, test-check-records,
+  test-guard, test-githooks pass. `scene.js` contracts untouched; licence markers intact.
+- **Pending:** the owner reviews and pushes. Snowlog inherits the corrected `enforceLock` on the next engine
+  re-copy (still a single additive export, no contract change).
+
+## 2026-12-19 — Make the element lock a true editor-wide invariant (central guard)
+- **Phase / issue:** P33
+- **What:** (engine) Added one central effective-lock guard and routed every mutation through it. New exported pure
+  function `enforceLock(prev, proposed)` in `js/editor.js`: it runs binding sync, then restores any element whose
+  EFFECTIVE lock is set both before and after the change to its previous object, and re-inserts any locked element
+  a proposal dropped. "Effective lock" = an element's own `locked`, or a bound text whose container is locked; a
+  connector is locked only by its own flag. The editor's single mutation boundary `update()` now calls
+  `enforceLock` instead of bare `syncBindings`, and `reorder` was routed through `update` too, so nothing bypasses
+  the guard. Closed the three named gaps: (1) a locked attached connector keeps its geometry when its unlocked
+  target moves, and when the target is deleted it keeps its frozen geometry and drops only the dangling binding
+  ref (binding sync no longer overrides the lock); (2) a locked-only leftover selection exposes no handles and no
+  Enter-to-edit — the handle `frame()` is now built from the editable (non-locked) part of the selection while the
+  dashed highlight still surrounds locked members, `[`/`]` rotate bails when there is no editable frame, and
+  Enter-to-edit is gated by `!isLocked`; (3) group/ungroup no longer rewrite a locked member's `group` field
+  (excluded in the sinks and backed by the guard). Kept P32's selection-highlight semantics (a group outline still
+  visually includes a locked member).
+- **Why:** Lock enforcement was a scattered set of per-sink checks with real gaps a Codex pass found; the drawing
+  engine is copied into an end-to-end encrypted notes app, so a locked element silently moving, re-binding or
+  being edited is a correctness and trust problem. One central guard at the mutation boundary makes the invariant
+  impossible for a sink to forget, instead of chasing each path.
+- **Rejected:** Patching each sink individually (what let the gaps exist); modifying `scene.js` `syncBindings` to
+  know about the lock (it is a pure, contract-bound function shared by merge/parse — the lock is an editor policy,
+  so it belongs in the editor's mutation boundary); making a connector effective-locked by being bound to a locked
+  shape (over-blocking — you may still edit the connector; only its own lock freezes it); removing the P32
+  defense-in-depth sink checks (several are load-bearing for selection/stacking bookkeeping, e.g. `removeIds` must
+  know which ids are actually gone, and `reorder`'s `moving` set — kept them, now backed by the one guard).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs; then the close-phase docs
+  (docs/phases/P33-*.md Result + acceptance, STATE, ROADMAP, CHANGELOG, THREAT_MODEL review line).
+- **Commits:** the `feat:` implementation, then a `docs:` close-phase commit.
+- **Tested:** `npm test` 125 (9 new enforce-lock unit tests: move freeze, non-locked still editable, lock/unlock
+  toggle pass-through, locked connector vs moving target with the unlocked control, target-deletion drops the
+  dangling ref, bound-text-under-locked-container, group/ungroup locked member, delete re-insert keeping order,
+  brand-new element kept). `npm run test:e2e` 64 in Chrome (4 new: locked connector frozen while its target moves
+  and when deleted; locked text leftover can't be Enter-edited and unlocks cleanly; locked line leftover can't be
+  rotated/resized through the handle paths; ungroup and reorder spare a locked group member — all on the canvas
+  Ctrl+A/list path). Semgrep p/default clean; portable build OK (529 KB, 12 modules). `scene.js` serialize/parse
+  `over_limits` and `mergeScenes` `conflict`/`limit` untouched. (shellcheck not installed on this machine; no
+  shell script changed.)
+- **Pending:** the owner reviews and pushes. Snowlog inherits `enforceLock` on the next engine re-copy (additive,
+  no contract change). Pointer-driven endpoint/bend handles on a locked leftover are covered by the central
+  mutation guard and the editable-frame change (unit + review) rather than a coordinate-based e2e, since the
+  auto-fit view makes injected-scene pixel coordinates unreliable and the mutation outcome is identical whether a
+  handle is hidden or inert.
+
+## 2026-12-19 — Plan P33: enforce the element lock across the editor
+- **Phase / issue:** P33
+- **What:** Docs only. Opened P33: set its Status to in progress, start date 2026-12-19, and recorded the owner's
+  approval (continue the backlog, start P33). Kept the stub's Goal/Scope/acceptance. The approved approach is a
+  single central effective-lock guard in the mutation/sync layer (one place that, given a proposed new elements
+  array, restores any effective-locked element to its previous object), through which every edit sink is routed,
+  plus closing the three named gaps (`syncBindings`, the post-delete leftover selection's handles/edit, and
+  group/ungroup rewriting locked members).
+- **Why:** The owner asked to keep working through the backlog and the editor-wide lock gaps P32 honestly deferred
+  are the next block; recording the plan and the approval before touching code is the project's order of work.
+- **Rejected:** Patching each gap per sink (the stub's own rationale — a scattered set of checks is what let the
+  gaps exist; one central guard is harder to forget).
+- **Files:** docs/phases/P33-enforce-element-lock.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; code and suites unchanged since P32 closed (`npm test` 116, `npm run test:e2e` 60).
+- **Pending:** implement the central guard and the three gap fixes; unit + e2e; close the phase.
+
 ## 2026-12-19 — Keep P32 scoped: honest lock claims, defer editor-wide lock to P33
 - **Phase / issue:** P32 (and new P33)
 - **What:** Docs only, no code change. Softened P32's wording so it no longer claims a complete lock invariant:

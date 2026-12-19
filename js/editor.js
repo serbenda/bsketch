@@ -238,6 +238,106 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
   return { items: entries, total };
 }
 
+// The element-lock invariant, as a pure function so it can be unit-tested without a DOM and shared by every
+// mutation. Given the current elements (`prev`) and a proposed new array, it returns the array the editor
+// commits, preserving a locked element's geometry, bindings AND z-order together. Because every edit sink routes
+// its result through here (see `update`), no sink can forget the lock: a locked element is never moved, resized,
+// rotated, bent, re-bound, restyled, re-grouped, reordered or deleted — however it was selected or reached.
+//
+// "Effective lock" (an element is *protected*): an element's own `locked` flag, OR a bound text (a `text` with a
+// `containerId`) whose container is locked — a bound text has no independent existence, so it is locked with its
+// shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does not lock
+// the connector (you may still move or edit it — the locked shape never moves). Lock state is read from `prev`,
+// so a change that only removes an element's own `locked` flag ("Unlock all") passes through — for a directly
+// locked bound text too — and locking an unlocked element does not yet make it protected this round.
+//
+// The order matters (an earlier version synced the untrusted proposal first and leaked mutations past the lock):
+//   1. Build the canonical membership and z-order. Protected elements are ANCHORS, each frozen to its PREV
+//      object (geometry/style/group/bindings). z-order is preserved two ways, because the two kinds of change
+//      want opposite things: a SAME-MEMBERSHIP change (reorder/move/restyle/lock toggle) is an explicit
+//      stacking edit, so each anchor keeps its PREV index and the other elements flow around it in proposed
+//      order (an unlocked reorder still works); an INSERT/DELETE keeps the present elements in their proposed
+//      order (the sink does not reorder, so a survivor is never pulled across an anchor — the old numeric-index
+//      weave did that) and re-inserts any dropped locked element at its position RELATIVE to the surviving
+//      elements, in prev order (so a deleted element before an anchor doesn't drag a later one across it, and a
+//      prepended frame still lands before the anchor).
+//   2. Sync bindings against that FINAL membership, so an unlocked connector or bound text follows its real,
+//      present target (a re-inserted locked container included) and a locked container's bound children stay
+//      attached.
+//   3. Re-freeze every anchor to its prev object (syncBindings may have moved a locked connector or re-centred a
+//      locked bound text) and validate its binding references against the final set, dropping only dangling ones.
+// So a locked connector bound to an *unlocked* shape does NOT follow when that shape moves (the lock wins over
+// binding sync), and deleting a locked connector's (unlocked) target keeps the connector's frozen geometry and
+// drops only the now-dangling reference. Additive: a new export, inherited by Snowlog on re-copy. O(n).
+export function enforceLock(prev, proposed) {
+  const prevById = new Map(prev.map((e) => [e.id, e]));
+  const nextById = new Map(proposed.map((e) => [e.id, e]));
+  // Direct-lock anchors: an element locked in `prev`, unless this change removes its OWN `locked` flag (present
+  // in the proposal without it — the "Unlock all" toggle, which must be able to unlock a directly-locked bound
+  // text too). A bound text whose own flag is not set inherits its container's anchor state.
+  const unlockToggled = (e) => !!e.locked && nextById.has(e.id) && !nextById.get(e.id).locked;
+  const directAnchor = new Set();
+  for (const e of prev) if (e.locked && !unlockToggled(e)) directAnchor.add(e.id);
+  const protectedIds = new Set(
+    prev.filter((e) => directAnchor.has(e.id) || (E.isBoundText(e) && directAnchor.has(e.containerId))).map((e) => e.id),
+  );
+
+  // 1. Canonical membership + z-order (anchors always pushed as their frozen PREV object).
+  const prevIndex = new Map(prev.map((e, i) => [e.id, i]));
+  const frozen = (e) => (protectedIds.has(e.id) ? prevById.get(e.id) : e);
+  const canonical = [];
+  const sameMembership = proposed.length === prev.length && proposed.every((e) => prevById.has(e.id));
+  if (sameMembership) {
+    // Explicit stacking edit: each anchor keeps its PREV index; the rest fill the remaining slots in proposed
+    // order (so an unlocked reorder flows around the fixed anchors).
+    const anchors = prev.filter((e) => protectedIds.has(e.id)); // prev order → prev-index ascending
+    const others = proposed.filter((e) => !protectedIds.has(e.id)); // proposed order
+    let oi = 0;
+    for (const a of anchors) {
+      const target = prevIndex.get(a.id);
+      while (canonical.length < target && oi < others.length) canonical.push(others[oi++]);
+      canonical.push(a);
+    }
+    while (oi < others.length) canonical.push(others[oi++]);
+  } else {
+    // Insert/delete: keep the present elements in their proposed order; re-insert any dropped locked element at
+    // its position relative to the surviving elements (prev order), never at a stale numeric index.
+    const dropped = prev.filter((e) => protectedIds.has(e.id) && !nextById.has(e.id)); // prev order (idx ascending)
+    let di = 0;
+    for (const e of proposed) {
+      if (prevById.has(e.id)) {
+        // flush dropped anchors that preceded this surviving element in prev
+        while (di < dropped.length && prevIndex.get(dropped[di].id) < prevIndex.get(e.id)) canonical.push(dropped[di++]);
+      }
+      canonical.push(frozen(e));
+    }
+    while (di < dropped.length) canonical.push(dropped[di++]);
+  }
+
+  // 2. Sync bindings against the final membership.
+  const synced = E.syncBindings(canonical);
+
+  // 3. Re-freeze the anchors and validate their binding references against the final set.
+  const finalIds = new Set(canonical.map((e) => e.id));
+  const fixRefs = (e) => {
+    if (e.type === 'arrow' || e.type === 'line') {
+      const killS = e.startId && !finalIds.has(e.startId);
+      const killE = e.endId && !finalIds.has(e.endId);
+      if (!killS && !killE) return e;
+      const out = { ...e };
+      if (killS) delete out.startId;
+      if (killE) delete out.endId;
+      return out;
+    }
+    if (E.isBoundText(e) && !finalIds.has(e.containerId)) {
+      const { containerId, align, ...rest } = e;
+      return rest;
+    }
+    return e;
+  };
+  return synced.map((e) => (protectedIds.has(e.id) ? fixRefs(prevById.get(e.id)) : e));
+}
+
 // How many elements the off-screen list shows at once (then an overflow note points to search): a huge drawing
 // never puts tens of thousands of focusable nodes in the accessibility tree.
 const LIST_CAP = 1000;
@@ -449,13 +549,20 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const byId = (id) => scene.elements.find((e) => e.id === id);
   const selection = () => scene.elements.filter((e) => selected.has(e.id));
   const primary = () => selection().filter((e) => !E.isBoundText(e));
-  const update = (elements) => { scene.elements = E.syncBindings(elements); };
+  // The one mutation boundary: every proposed change to the scene's elements goes through here, so the lock
+  // invariant (enforceLock) and binding sync are applied in one place and no sink can bypass them.
+  const update = (elements) => { scene.elements = enforceLock(scene.elements, elements); };
 
   // The text inside a shape is selected with its shape.
   const owner = (e) => (e && E.isBoundText(e) ? byId(e.containerId) || e : e);
   // What can be picked: not locked (a text inside a locked shape is locked with it).
   const isLocked = (e) => !!(e.locked || (E.isBoundText(e) && byId(e.containerId)?.locked));
   const free = () => scene.elements.filter((e) => !isLocked(e));
+  // The editable part of the selection: the primary elements that are not locked. A locked element can be
+  // highlighted (it may ride in through a group), but it is never the editable primary — so it gets no resize/
+  // rotate/endpoint/bend handles and Enter never edits it. This holds for a locked-only leftover selection (e.g.
+  // after deleting its unlocked group-mates): there is nothing editable, so no handles and no Enter-to-edit.
+  const editable = () => primary().filter((e) => !isLocked(e));
   // Adds to some ids the rest of their group and the texts inside their shapes.
   function expand(ids) {
     const set = new Set(ids);
@@ -562,9 +669,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     ev.stopPropagation(); // the list owns these keys; the canvas keyboard handler must not also act
   });
 
-  // The selection's frame: one element (with its rotation), the ends of a line, or a box.
+  // The selection's handle frame: one element (with its rotation), the ends of a line, or a box. Built from the
+  // editable (non-locked) selection only, so a locked element never gets handles; the dashed highlight (drawn
+  // from `primary()` in render) still surrounds locked members.
   function frame() {
-    const s = primary();
+    const s = editable();
     if (!s.length) return null;
     if (s.length === 1) {
       const e = s[0];
@@ -594,7 +703,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const raw = { nw: [x1, y1], ne: [x2, y1], sw: [x1, y2], se: [x2, y2], n: [c.x, y1], s: [c.x, y2], w: [x1, c.y], e: [x2, c.y], rot: [c.x, y1 - 22 / view.zoom] };
     // Small boxes get only the corners; frames stay upright.
     if (f.w * view.zoom < 30 || f.h * view.zoom < 30) for (const k of ['n', 's', 'e', 'w']) delete raw[k];
-    if (f.el?.type === 'frame' || (f.kind === 'many' && primary().every((e) => e.type === 'frame'))) delete raw.rot;
+    if (f.el?.type === 'frame' || (f.kind === 'many' && editable().every((e) => e.type === 'frame'))) delete raw.rot;
     const out = {};
     for (const [k, [x, y]] of Object.entries(raw)) {
       const p = E.rotatePoint({ x, y }, c, f.angle);
@@ -687,30 +796,36 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const accent = getComputedStyle(root).getPropertyValue('--sk-accent').trim() || '#3451b2';
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1 / view.zoom;
-    const f = !readOnly && selected.size ? frame() : null;
-    if (f) {
+    // The dashed highlight is drawn for the whole selection (locked members included — the invariant is about
+    // mutation, not what reads as selected); the handle frame `f` comes from the editable (non-locked) part only,
+    // so a locked element shows a highlight but never handles.
+    const sel = !readOnly && selected.size ? primary() : [];
+    const f = sel.length ? frame() : null;
+    if (sel.length) {
       ctx.setLineDash([4 / view.zoom, 3 / view.zoom]);
-      if (f.kind !== 'ends') for (const e of primary()) outlineOf(e, 4);
+      // A single editable line is shown by its endpoint handles, not an outline box.
+      const asEnds = f && f.kind === 'ends' ? f.el : null;
+      for (const e of sel) if (e !== asEnds) outlineOf(e, 4);
       ctx.setLineDash([]);
-      if (!(action && action.kind === 'move')) {
-        ctx.fillStyle = '#ffffff';
-        const hs = handles(f);
-        if (hs.rot) {
-          const [rx, ry] = hs.rot;
-          const top = hs.n || [(hs.nw[0] + hs.ne[0]) / 2, (hs.nw[1] + hs.ne[1]) / 2];
-          ctx.beginPath();
-          ctx.moveTo(top[0], top[1]);
-          ctx.lineTo(rx, ry);
-          ctx.stroke();
-        }
-        for (const [k, [hx, hy]] of Object.entries(hs)) {
-          const sz = 8 / view.zoom;
-          ctx.beginPath();
-          if (k === 'rot' || k === 'p0' || k === 'p1' || k === 'mid') ctx.arc(hx, hy, sz / 1.6, 0, Math.PI * 2);
-          else ctx.rect(hx - sz / 2, hy - sz / 2, sz, sz);
-          ctx.fill();
-          ctx.stroke();
-        }
+    }
+    if (f && !(action && action.kind === 'move')) {
+      ctx.fillStyle = '#ffffff';
+      const hs = handles(f);
+      if (hs.rot) {
+        const [rx, ry] = hs.rot;
+        const top = hs.n || [(hs.nw[0] + hs.ne[0]) / 2, (hs.nw[1] + hs.ne[1]) / 2];
+        ctx.beginPath();
+        ctx.moveTo(top[0], top[1]);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+      }
+      for (const [k, [hx, hy]] of Object.entries(hs)) {
+        const sz = 8 / view.zoom;
+        ctx.beginPath();
+        if (k === 'rot' || k === 'p0' || k === 'p1' || k === 'mid') ctx.arc(hx, hy, sz / 1.6, 0, Math.PI * 2);
+        else ctx.rect(hx - sz / 2, hy - sz / 2, sz, sz);
+        ctx.fill();
+        ctx.stroke();
       }
     }
     if (action?.target) {
@@ -1357,7 +1472,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (!moving.size) { discard(); return; }
     const sel = scene.elements.filter((e) => moving.has(e.id));
     const rest = scene.elements.filter((e) => !moving.has(e.id));
-    scene.elements = dir > 0 ? [...rest, ...sel] : [...sel, ...rest];
+    // Through the mutation boundary so reorder is covered by the lock invariant like every other edit.
+    update(dir > 0 ? [...rest, ...sel] : [...sel, ...rest]);
     changed();
   }
 
@@ -1721,15 +1837,17 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (units().length < 2) return;
     commit();
     const g = E.newId();
-    update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) ? { ...e, group: g } : e)));
+    // A locked member pulled in through a group selection keeps its own `group` field: the group forms among the
+    // unlocked units. (The central guard would restore it anyway; excluding it here keeps the proposal honest.)
+    update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) && !isLocked(e) ? { ...e, group: g } : e)));
     changed();
   }
 
   function ungroupSelected() {
-    if (!primary().some((e) => e.group)) return;
+    if (!primary().some((e) => e.group && !isLocked(e))) return;
     commit();
     update(scene.elements.map((e) => {
-      if (!selected.has(e.id) || !e.group) return e;
+      if (!selected.has(e.id) || !e.group || isLocked(e)) return e; // a locked member keeps its group
       const { group, ...rest } = e;
       return rest;
     }));
@@ -2398,6 +2516,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if ((ev.key === '[' || ev.key === ']') && selected.size) {
       ev.preventDefault();
       const f = frame();
+      if (!f) return; // a locked-only selection has nothing editable to rotate
       const c = { x: f.x + f.w / 2, y: f.y + f.h / 2 };
       if (f.kind === 'ends') Object.assign(c, E.center(f.el));
       const delta = (ev.key === ']' ? 1 : -1) * (Math.PI / 12);
@@ -2417,7 +2536,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       changed();
       return;
     }
-    if (ev.key === 'Enter' && primary().length === 1) {
+    if (ev.key === 'Enter' && primary().length === 1 && !isLocked(primary()[0])) {
       const s = primary()[0];
       if (s.type === 'frame') { ev.preventDefault(); renameFrame(s); return; }
       if (s.type === 'text') { ev.preventDefault(); commit(); editText(s.id); return; }
