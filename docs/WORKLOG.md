@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Plan P32 (accessible scene model)
+- **Phase / issue:** P32
+- **What:** Added `docs/phases/P32-accessible-scene-model.md`: the plan to expose an off-screen, navigable
+  semantic model of the drawing to screen readers (an ARIA listbox of the elements with meaningful names kept in
+  sync with scene and selection), scope `role="application"` to the drawing surface, and route every new string
+  through the engine i18n `t` seam — all additive so Snowlog's copy is unaffected. In / Out / What NOT to do and
+  acceptance criteria written; owner approval of 2026-12-19 recorded.
+- **Why:** This is the P25-accepted accessibility gap (audit finding 2.1), chosen first among the deferred
+  follow-ups for its value, and the plan must be approved and on record before any engine code is touched.
+- **Rejected:** Changing the existing help paragraph to describe the list (would force re-translating a long
+  string in eight languages); a tree widget (a flat reading-order list is simpler and enough for inspection).
+- **Files:** docs/phases/P32-accessible-scene-model.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE within 150 lines); docs-only change, so no engine tests run yet.
+- **Pending:** implement the role scoping, then the scene model + navigation + i18n + tests; then close the phase.
+
 ## 2026-12-17 — Close P31
 - **Phase / issue:** P31
 - **What:** Closed P31: its Result and acceptance criteria filled in, STATE's Current/Recently done/Next updated,
