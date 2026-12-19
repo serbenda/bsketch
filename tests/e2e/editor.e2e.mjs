@@ -2418,6 +2418,169 @@ test('a locked member of a selected group is never deleted, moved or restyled', 
   }
 });
 
+test('a locked connector keeps its geometry when its unlocked target moves and when it is deleted', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const rect = { id: 'r', type: 'rectangle', x: 200, y: -50, w: 100, h: 100, stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, seed: 1 };
+      const arrow = { id: 'f', type: 'arrow', x: -120, y: 0, points: [{ x: 0, y: 0 }, { x: 320, y: 0 }], endId: 'r', locked: true, stroke: '#1e1e1e', width: 2, dashed: false, roughness: 1, opacity: 1, seed: 2 };
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: [rect, arrow] }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+
+    // Select the unlocked target through the accessible list, then move it with the keyboard (no screen
+    // coordinates, which an auto-fit view would shift). A non-locked connector would follow; the locked one
+    // must not. Compare across two moves so the baseline is the in-memory (not the stale injected) geometry.
+    await page.eval('document.querySelector(\'.sk-scene-list [role=option][data-id="r"]\').click()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    for (let i = 0; i < 5; i++) await page.press('ArrowDown', { shift: true }); // 50 px down
+    let s = await scene(page);
+    const f1 = s.elements.find((e) => e.id === 'f');
+    const r1y = s.elements.find((e) => e.id === 'r').y;
+    for (let i = 0; i < 5; i++) await page.press('ArrowDown', { shift: true }); // another 50 px
+    s = await scene(page);
+    const f2 = s.elements.find((e) => e.id === 'f');
+    assert.ok(s.elements.find((e) => e.id === 'r').y > r1y, 'the unlocked target still moved');
+    assert.deepEqual({ x: f2.x, y: f2.y, points: f2.points }, { x: f1.x, y: f1.y, points: f1.points }, 'the locked connector did not follow its moving target');
+
+    // Delete the target (it is still selected): the locked connector survives, losing only its binding.
+    await page.press('Delete');
+    s = await scene(page);
+    const f = s.elements.find((e) => e.id === 'f');
+    assert.ok(f, 'the locked connector survives the deletion of its target');
+    assert.ok(!s.elements.some((e) => e.id === 'r'), 'the target was deleted');
+    assert.equal(f.endId, undefined, 'its dangling binding reference is dropped');
+    assert.deepEqual(f.points, f1.points, 'its geometry is unchanged');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a locked text leftover cannot be edited with Enter, stays highlighted, and unlocks cleanly', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const base = { stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, fontSize: 20, group: 'g' };
+      const els = [
+        { ...base, id: 'u', type: 'rectangle', x: -260, y: -60, w: 120, h: 120, seed: 1 },
+        { ...base, id: 'T', type: 'text', x: -40, y: 20, text: 'Note', locked: true, seed: 3 },
+      ];
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+
+    // Ctrl+A selects the unlocked member and expands the group: the locked text rides into the highlighted
+    // selection (the live region counts both), but the list marks it disabled and not selected.
+    await page.press('a', { ctrl: true });
+    assert.match(await page.eval('document.querySelector(".sk-sr[aria-live]").textContent'), /Selected: 2 elements/, 'the highlight includes the locked text');
+    const opt = '.sk-scene-list [role=option][data-id="T"]';
+    assert.equal(await page.eval(`document.querySelector('${opt}').getAttribute('aria-disabled')`), 'true', 'the locked text is disabled in the list');
+    assert.equal(await page.eval(`document.querySelector('${opt}').getAttribute('aria-selected')`), 'false', 'the locked text is not shown selected');
+
+    // Delete the unlocked member: the locked text is the single leftover (editable primary would be none).
+    await page.press('Delete');
+    let s = await scene(page);
+    assert.ok(!s.elements.some((e) => e.id === 'u'), 'the unlocked member was deleted');
+    assert.ok(s.elements.some((e) => e.id === 'T'), 'the locked text survives');
+
+    // Enter must NOT open the text editor on the locked leftover.
+    await page.press('Enter');
+    assert.equal(await page.eval('document.querySelector(".sk-textbox").hidden'), true, 'Enter does not open an editor on the locked text');
+    assert.equal(s.elements.find((e) => e.id === 'T').text, 'Note', 'its text is unchanged');
+
+    // Not bricked: Unlock all makes it editable again — an arrow key now moves it.
+    await page.click('[aria-label="Unlock all"]');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('a', { ctrl: true });
+    const xBefore = s.elements.find((e) => e.id === 'T').x;
+    await page.press('ArrowRight');
+    s = await scene(page);
+    assert.notEqual(s.elements.find((e) => e.id === 'T').x, xBefore, 'after Unlock all the text is editable again');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a locked line leftover cannot be resized or rotated through its handle paths', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const base = { stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, fontSize: 20, group: 'g' };
+      const els = [
+        { ...base, id: 'u', type: 'rectangle', x: -260, y: -60, w: 120, h: 120, seed: 1 },
+        { ...base, id: 'L', type: 'line', x: -100, y: 150, points: [{ x: 0, y: 0 }, { x: 200, y: 0 }], locked: true, seed: 2 },
+      ];
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+
+    // Select the group, then delete the unlocked member: the locked line is the single leftover. It is the
+    // editable primary of nothing, so its handle frame is empty.
+    await page.press('a', { ctrl: true });
+    await page.press('Delete');
+    let s = await scene(page);
+    const Lbefore = s.elements.find((e) => e.id === 'L');
+    assert.ok(Lbefore, 'the locked line survives the delete');
+
+    // Rotate ("]") finds no editable frame, so it rotates nothing and does not throw; resize (Alt+Arrow) skips a
+    // locked primary. These are the keyboard entries to the same handle logic the pointer uses.
+    await page.press(']');
+    await page.press('ArrowRight', { alt: true });
+    s = await scene(page);
+    const L = s.elements.find((e) => e.id === 'L');
+    assert.equal(L.angle, Lbefore.angle, 'the locked line was not rotated');
+    assert.deepEqual(L.points, Lbefore.points, 'the locked line was not resized or reshaped');
+    assert.equal(L.x, Lbefore.x, 'it did not move');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('ungroup and reorder spare a locked member pulled in through an unlocked group-mate', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const base = { stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, fontSize: 20, group: 'g' };
+      const els = [
+        { ...base, id: 'L', type: 'line', x: -100, y: 120, points: [{ x: 0, y: 0 }, { x: 200, y: 0 }], locked: true, seed: 2 },
+        { ...base, id: 'u', type: 'rectangle', x: -260, y: -60, w: 120, h: 120, seed: 1 },
+      ];
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('a', { ctrl: true });
+
+    // Send to back moves only the unlocked member; the locked line keeps its stacking and its object.
+    await page.click('[aria-label="Send to back"]');
+    let s = await scene(page);
+    assert.deepEqual(s.elements.map((e) => e.id), ['u', 'L'], 'only the unlocked member was restacked; the locked one kept its place');
+    const Lafter = s.elements.find((e) => e.id === 'L');
+    assert.deepEqual(Lafter.points, [{ x: 0, y: 0 }, { x: 200, y: 0 }], 'the locked line is unchanged by reorder');
+
+    // Ungroup: the unlocked member loses its group; the locked member keeps its group field.
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('a', { ctrl: true });
+    await page.press('g', { ctrl: true, shift: true });
+    s = await scene(page);
+    assert.equal(s.elements.find((e) => e.id === 'u').group, undefined, 'the unlocked member is ungrouped');
+    assert.equal(s.elements.find((e) => e.id === 'L').group, 'g', 'the locked member keeps its group');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a marquee that becomes a pinch still syncs the selection to the live region and the list', { skip }, async () => {
   const page = await browser.newPage();
   try {

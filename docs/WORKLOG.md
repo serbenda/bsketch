@@ -16,6 +16,48 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Make the element lock a true editor-wide invariant (central guard)
+- **Phase / issue:** P33
+- **What:** (engine) Added one central effective-lock guard and routed every mutation through it. New exported pure
+  function `enforceLock(prev, proposed)` in `js/editor.js`: it runs binding sync, then restores any element whose
+  EFFECTIVE lock is set both before and after the change to its previous object, and re-inserts any locked element
+  a proposal dropped. "Effective lock" = an element's own `locked`, or a bound text whose container is locked; a
+  connector is locked only by its own flag. The editor's single mutation boundary `update()` now calls
+  `enforceLock` instead of bare `syncBindings`, and `reorder` was routed through `update` too, so nothing bypasses
+  the guard. Closed the three named gaps: (1) a locked attached connector keeps its geometry when its unlocked
+  target moves, and when the target is deleted it keeps its frozen geometry and drops only the dangling binding
+  ref (binding sync no longer overrides the lock); (2) a locked-only leftover selection exposes no handles and no
+  Enter-to-edit — the handle `frame()` is now built from the editable (non-locked) part of the selection while the
+  dashed highlight still surrounds locked members, `[`/`]` rotate bails when there is no editable frame, and
+  Enter-to-edit is gated by `!isLocked`; (3) group/ungroup no longer rewrite a locked member's `group` field
+  (excluded in the sinks and backed by the guard). Kept P32's selection-highlight semantics (a group outline still
+  visually includes a locked member).
+- **Why:** Lock enforcement was a scattered set of per-sink checks with real gaps a Codex pass found; the drawing
+  engine is copied into an end-to-end encrypted notes app, so a locked element silently moving, re-binding or
+  being edited is a correctness and trust problem. One central guard at the mutation boundary makes the invariant
+  impossible for a sink to forget, instead of chasing each path.
+- **Rejected:** Patching each sink individually (what let the gaps exist); modifying `scene.js` `syncBindings` to
+  know about the lock (it is a pure, contract-bound function shared by merge/parse — the lock is an editor policy,
+  so it belongs in the editor's mutation boundary); making a connector effective-locked by being bound to a locked
+  shape (over-blocking — you may still edit the connector; only its own lock freezes it); removing the P32
+  defense-in-depth sink checks (several are load-bearing for selection/stacking bookkeeping, e.g. `removeIds` must
+  know which ids are actually gone, and `reorder`'s `moving` set — kept them, now backed by the one guard).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 125 (9 new enforce-lock unit tests: move freeze, non-locked still editable, lock/unlock
+  toggle pass-through, locked connector vs moving target with the unlocked control, target-deletion drops the
+  dangling ref, bound-text-under-locked-container, group/ungroup locked member, delete re-insert keeping order,
+  brand-new element kept). `npm run test:e2e` 64 in Chrome (4 new: locked connector frozen while its target moves
+  and when deleted; locked text leftover can't be Enter-edited and unlocks cleanly; locked line leftover can't be
+  rotated/resized through the handle paths; ungroup and reorder spare a locked group member — all on the canvas
+  Ctrl+A/list path). Semgrep p/default clean; portable build OK (529 KB, 12 modules). `scene.js` serialize/parse
+  `over_limits` and `mergeScenes` `conflict`/`limit` untouched. (shellcheck not installed on this machine; no
+  shell script changed.)
+- **Pending:** close the phase (Result + acceptance boxes), update STATE/ROADMAP/CHANGELOG. Pointer-driven
+  endpoint/bend handles on a locked leftover are covered by the central mutation guard and the editable-frame
+  change (unit + review) rather than a coordinate-based e2e, since the auto-fit view makes injected-scene pixel
+  coordinates unreliable and the mutation outcome is identical whether a handle is hidden or inert.
+
 ## 2026-12-19 — Plan P33: enforce the element lock across the editor
 - **Phase / issue:** P33
 - **What:** Docs only. Opened P33: set its Status to in progress, start date 2026-12-19, and recorded the owner's

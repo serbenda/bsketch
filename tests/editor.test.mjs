@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sceneModel } from '../js/editor.js';
+import { sceneModel, enforceLock } from '../js/editor.js';
+import * as E from '../js/scene.js';
 
 const rect = (id, x, y, extra = {}) => ({ id, type: 'rectangle', x, y, w: 100, h: 60, ...extra });
 
@@ -109,4 +110,93 @@ test('scene model: a large selection is O(n), array or Set, with the same result
   // Normalising the array to a Set keeps it near the Set form; an O(n²) `array.includes` per element would be
   // dozens of times slower. A generous absolute ceiling keeps the test from flaking on a slow machine.
   assert.ok(tArr < Math.max(250, tSet * 8 + 100), `array selection must stay ~O(n) (array ${tArr.toFixed(1)}ms vs Set ${tSet.toFixed(1)}ms)`);
+});
+
+// --- The element-lock invariant (enforceLock): the central guard the editor routes every mutation through. ---
+
+test('enforce lock: a locked element proposed for a move keeps its previous object', () => {
+  const prev = [rect('a', 0, 0), rect('b', 0, 100, { locked: true })];
+  const proposed = prev.map((e) => (e.id === 'b' ? { ...e, x: 999, y: 999 } : e)); // try to move the locked one
+  const out = enforceLock(prev, proposed);
+  const b = out.find((e) => e.id === 'b');
+  assert.equal(b, prev[1], 'the locked element is restored to its exact previous object');
+  assert.equal(b.x, 0, 'it did not move');
+});
+
+test('enforce lock: a non-locked element stays fully editable', () => {
+  const prev = [rect('a', 0, 0), rect('b', 0, 100, { locked: true })];
+  const proposed = prev.map((e) => (e.id === 'a' ? { ...e, x: 50 } : e));
+  const out = enforceLock(prev, proposed);
+  assert.equal(out.find((e) => e.id === 'a').x, 50, 'the unlocked element moved');
+});
+
+test('enforce lock: lock and unlock toggles pass through (the flag itself may change)', () => {
+  const lock = enforceLock([rect('a', 0, 0)], [rect('a', 0, 0, { locked: true })]);
+  assert.equal(lock[0].locked, true, 'locking is allowed');
+  const unlock = enforceLock([rect('a', 0, 0, { locked: true })], [rect('a', 0, 0)]);
+  assert.equal(unlock[0].locked, undefined, 'unlocking is allowed');
+});
+
+test('enforce lock: a locked connector keeps its geometry when its unlocked target moves', () => {
+  const target = { ...E.createElement('rectangle', 300, 0), id: 't', w: 100, h: 100 };
+  const arrow = { ...E.createElement('arrow', 50, 50), id: 'f', points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], endId: 't', locked: true };
+  const base = E.syncBindings([target, arrow]); // normalise the arrow's bound endpoint once
+  const lockedArrow = base.find((e) => e.id === 'f');
+  // The unlocked target moves far away; a non-locked connector would follow, a locked one must not.
+  const proposed = [E.moveElement(target, 0, 400), lockedArrow];
+  const out = enforceLock(base, proposed);
+  assert.deepEqual(out.find((e) => e.id === 'f'), lockedArrow, 'the locked connector is frozen, it did not follow the target');
+  assert.ok(out.find((e) => e.id === 't').y > 300, 'the unlocked target still moved');
+  // Control: the same move on an UNLOCKED connector does follow.
+  const freeArrow = (({ locked, ...r }) => r)(lockedArrow);
+  const outFree = enforceLock([target, freeArrow], [E.moveElement(target, 0, 400), freeArrow]);
+  const fa = outFree.find((e) => e.id === 'f');
+  assert.ok(fa.y + fa.points[1].y > 300, 'the unlocked connector followed its moving target');
+});
+
+test('enforce lock: deleting a locked connector\'s target keeps the frozen connector, drops the dangling binding', () => {
+  const target = { ...E.createElement('rectangle', 300, 0), id: 't', w: 100, h: 100 };
+  const arrow = { ...E.createElement('arrow', 50, 50), id: 'f', points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], endId: 't', locked: true };
+  const base = E.syncBindings([target, arrow]);
+  const lockedArrow = base.find((e) => e.id === 'f');
+  const out = enforceLock(base, [lockedArrow]); // target deleted from the proposal
+  const f = out.find((e) => e.id === 'f');
+  assert.ok(f, 'the locked connector survives the deletion of its target');
+  assert.equal(f.endId, undefined, 'the dangling binding reference is dropped');
+  assert.equal(f.x, lockedArrow.x, 'its geometry is unchanged');
+  assert.deepEqual(f.points, lockedArrow.points, 'its points are unchanged');
+});
+
+test('enforce lock: a bound text under a locked container is locked with it', () => {
+  const box = { ...E.createElement('rectangle', 0, 0), id: 'c', w: 200, h: 120, locked: true };
+  const text = { id: 't', type: 'text', containerId: 'c', x: 10, y: 10, fontSize: 20, text: 'Hi' };
+  const base = E.syncBindings([box, text]);
+  const boundText = base.find((e) => e.id === 't');
+  const proposed = base.map((e) => (e.id === 't' ? { ...e, text: 'Hacked', x: 9999 } : e));
+  const out = enforceLock(base, proposed);
+  assert.deepEqual(out.find((e) => e.id === 't'), boundText, 'the bound text of a locked shape cannot be edited or moved');
+});
+
+test('enforce lock: group/ungroup cannot rewrite a locked member pulled in via a group', () => {
+  const prev = [rect('a', 0, 0, { group: 'g' }), rect('b', 0, 100, { group: 'g', locked: true })];
+  // A buggy groupSelected that rewrote every selected member's group, locked included.
+  const proposed = prev.map((e) => ({ ...e, group: 'g2' }));
+  const out = enforceLock(prev, proposed);
+  assert.equal(out.find((e) => e.id === 'a').group, 'g2', 'the unlocked member is regrouped');
+  assert.equal(out.find((e) => e.id === 'b').group, 'g', 'the locked member keeps its group');
+});
+
+test('enforce lock: a locked element proposed for deletion is put back, keeping order', () => {
+  const prev = [rect('a', 0, 0, { locked: true }), rect('b', 0, 100), rect('c', 0, 200, { locked: true })];
+  const out = enforceLock(prev, [prev[1]]); // a proposal that dropped both locked elements
+  assert.deepEqual(out.map((e) => e.id), ['a', 'b', 'c'], 'both locked elements are re-inserted at their previous position');
+  assert.equal(out[0], prev[0]);
+  assert.equal(out[2], prev[2]);
+});
+
+test('enforce lock: a brand-new unlocked element is kept even alongside a restored locked one', () => {
+  const prev = [rect('a', 0, 0, { locked: true })];
+  const out = enforceLock(prev, [{ ...prev[0], x: 5 }, rect('new', 0, 100)]);
+  assert.equal(out.find((e) => e.id === 'a').x, 0, 'the locked one is restored');
+  assert.ok(out.some((e) => e.id === 'new'), 'the new element is added');
 });
