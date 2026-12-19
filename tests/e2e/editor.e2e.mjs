@@ -162,8 +162,8 @@ test('everything with the keyboard', { skip }, async () => {
   const page = await browser.newPage();
   try {
     await open(page);
-    assert.match(await page.eval('document.getElementById(document.querySelector(".sk-editor").getAttribute("aria-describedby")).textContent'), /Tab/);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    assert.match(await page.eval('document.getElementById(document.querySelector(".sk-stage").getAttribute("aria-describedby")).textContent'), /Tab/);
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.press('Enter'); // rectangle in the center
     await page.press('ArrowRight', { alt: true }); // 10 px wider
@@ -213,7 +213,7 @@ test('undo: a colour drag is one step and a change that changed nothing is none'
     let s = await scene(page);
     assert.equal(s.elements[0].stroke, '#0000ff');
     // Clicking the box again without moving it leaves no step behind.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.mouseClick(at(-100, 0));
     await page.press('z', { ctrl: true });
     s = await scene(page);
@@ -293,7 +293,7 @@ test('the side menu: appearance, canvas background and keyboard use', { skip }, 
     await page.press('Escape');
     await page.waitFor('!document.getElementById("menu").open');
     // Closing the menu no longer forces focus onto the canvas; a keyboard user moves to it to undo.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('z', { ctrl: true });
     s = await scene(page);
     assert.equal(s.background, '#ffffff', 'undone');
@@ -308,7 +308,7 @@ test('the grid: G turns it on, new shapes and moves land on it, and it is rememb
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('g');
     assert.equal(await page.eval('document.querySelector(".sk-sr[aria-live]").textContent'), 'Grid on');
     await page.press('r');
@@ -354,7 +354,7 @@ test('arrowheads, copy as PNG, Ctrl+S and opening a file as a new drawing', { sk
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
 
     // Arrowheads: chosen in the panel before drawing, and changed on a selected arrow.
     await page.press('a');
@@ -377,7 +377,7 @@ test('arrowheads, copy as PNG, Ctrl+S and opening a file as a new drawing', { sk
       const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
       window.__clip = { types: items.flatMap((i) => i.types), size: blob.size, png: head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 };
     }`);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'C', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 1 | 8 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'C', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 1 | 8 });
     await page.waitFor('document.querySelector("#status").textContent.includes("copied as PNG")');
@@ -387,7 +387,7 @@ test('arrowheads, copy as PNG, Ctrl+S and opening a file as a new drawing', { sk
 
     // Ctrl+S saves: a .sketch file is downloaded.
     await page.eval('window.__downloads = []; HTMLAnchorElement.prototype.click = function () { window.__downloads.push(this.download); }');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('s', { ctrl: true });
     assert.deepEqual(await page.eval('window.__downloads'), ['Drawing 1.sketch'], 'named after the drawing');
 
@@ -416,7 +416,7 @@ test('fonts: a text written in the code font keeps it, and the font can be chang
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('t');
     await page.click('[aria-label="Font"] button', 'Code');
     await page.mouseClick(at(0, 0));
@@ -447,7 +447,7 @@ test('several drawings, elbow arrows, exporting only the selection, resizing on 
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-200, -40), at(-100, 40));
     // An elbow arrow, chosen in the panel before drawing it.
@@ -489,7 +489,7 @@ test('several drawings, elbow arrows, exporting only the selection, resizing on 
     await page.press('Escape');
 
     // Resizing on the grid: the dragged edge lands on it.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('g');
     await page.press('r');
     await page.drag(at(20, 20), at(100, 80));
@@ -696,7 +696,7 @@ test('pictures, frames and the library', { skip }, async () => {
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     // A picture from the computer (the toolbar's button opens this input).
     const { root } = await page.send('DOM.getDocument', {});
     const { nodeId } = await page.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.sk-editor input[type=file][accept^="image/"]' });
@@ -743,7 +743,7 @@ test('pictures, frames and the library', { skip }, async () => {
     await page.press('Escape');
 
     // The library: keep the box, insert it again.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.mouseClick(at(-450, 300));
     await page.mouseClick(at(260, 280));
     await page.press('L', { shift: true });
@@ -757,7 +757,7 @@ test('pictures, frames and the library', { skip }, async () => {
     // It is kept in the browser: after a reload it is still there.
     await page.reload();
     await page.waitFor('!!document.querySelector(".sk-canvas") && !document.getElementById("canvas").inert');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('L', { shift: true });
     await page.waitFor('document.querySelectorAll(".sk-libitem").length === 1');
     assert.deepEqual(page.errors, []);
@@ -789,7 +789,7 @@ test('text to diagram: from the menu, by pasting text, and copying between tabs'
     const paste = (text) => page.eval(`(() => {
       const dt = new DataTransfer();
       dt.setData('text/plain', ${JSON.stringify(text)});
-      document.querySelector('.sk-editor').focus();
+      document.querySelector('.sk-stage').focus();
       document.querySelector('.sk-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       return true;
     })()`);
@@ -814,7 +814,7 @@ test('text to diagram: from the menu, by pasting text, and copying between tabs'
       await other.eval(`(() => {
         const dt = new DataTransfer();
         dt.setData('text/plain', ${JSON.stringify(copied)});
-        document.querySelector('.sk-editor').focus();
+        document.querySelector('.sk-stage').focus();
         document.querySelector('.sk-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
         return true;
       })()`);
@@ -835,7 +835,7 @@ test('quick diagrams: Ctrl+arrow keys chain the next shape; a template opens as 
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-300, -40), at(-160, 30));
     // Ctrl+→: the next box on the right, joined by an arrow, its text open.
@@ -869,7 +869,7 @@ test('quick diagrams: Ctrl+arrow keys chain the next shape; a template opens as 
       assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), 'no box on top of another');
     }
     // One undo removes the box and its arrow together.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('z', { ctrl: true });
     s = await scene(page);
     assert.equal(s.elements.filter((e) => e.type === 'rectangle').length, 3);
@@ -894,7 +894,7 @@ test('animated arrows: chosen in the panel, moving on screen, still with reduced
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('a');
     await page.click('[aria-label="Flow"] button', 'Animated');
     await page.drag(at(-150, 0), at(150, 0));
@@ -957,7 +957,7 @@ test('lock, search and more styles', { skip }, async () => {
     await page.click('#td-insert');
     // The diagram goes in on the dialog's close event, a moment after it closes: the text box empties then.
     await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     // Search: accents and case don't matter; Enter goes to the next match.
     await page.press('f', { ctrl: true });
     await page.waitFor('!document.querySelector(".sk-search").hidden');
@@ -998,7 +998,7 @@ test('frames clip what lies on them, on screen', { skip }, async () => {
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('f');
     await page.drag(at(-200, -120), at(100, 120));
     // A solid box whose right part sticks out of the frame.
@@ -1038,7 +1038,7 @@ test('presentation mode: frames one by one, the laser changes nothing, Escape pu
     await page.fill('#td-text', 'graph LR\nB[Two] --> A[One]\nsubgraph S2 [Second]\nA\nend\nsubgraph S1 [First]\nB\nend');
     await page.click('#td-insert');
     await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('Escape');
     const before = await scene(page);
     const zoom0 = await page.eval('document.querySelector(".sk-zoomlabel").textContent');
@@ -1127,7 +1127,7 @@ test('bend an arrow by dragging its middle; back near the line it is straight ag
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('a');
     await page.drag(at(-150, 0), at(150, 0));
     // The arrow is selected: drag the handle in its middle down.
@@ -1193,7 +1193,7 @@ test('speaker notes: written in the frame panel, shown with N while presenting; 
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('f');
     await page.drag(at(-200, -120), at(200, 120));
     // The new frame is selected: its panel shows; write notes and leave the field.
@@ -1203,7 +1203,7 @@ test('speaker notes: written in the frame panel, shown with N while presenting; 
     let s = await scene(page);
     assert.equal(s.elements[0].notes, 'Welcome everyone.\nThen the plan.');
     // Undo takes them away in one step; redo brings them back.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('z', { ctrl: true });
     assert.equal((await scene(page)).elements[0].notes, undefined);
     await page.press('y', { ctrl: true });
@@ -1257,7 +1257,7 @@ test('elbow arrows go around the shapes in the way, and follow when they move', 
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-300, -30), at(-200, 30));
     await page.press('r');
@@ -1300,7 +1300,7 @@ test('help: from the menu or with "?", every shortcut, in the chosen language', 
     await page.press('Escape');
     await page.waitFor('!document.getElementById("help-dialog").open');
     // "?" opens it, but not while typing.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('?', { shift: true });
     await page.waitFor('document.getElementById("help-dialog").open');
     await page.press('Escape');
@@ -1309,7 +1309,7 @@ test('help: from the menu or with "?", every shortcut, in the chosen language', 
     await page.click('#menu-button');
     await page.click('input[name="lang"][value="es"]');
     await page.waitFor('document.documentElement.lang === "es" && !!document.querySelector(".sk-canvas")');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('?', { shift: true });
     await page.waitFor('document.getElementById("help-dialog").open');
     assert.equal(await page.eval('document.getElementById("help-title").textContent'), 'Ayuda');
@@ -1381,7 +1381,7 @@ test('10,000 elements and big pictures: open, pan, select, move, undo, export', 
     ms.pan100 = await frame(false);
     ms.panAll = await frame(true);
     // Select everything, move it with an arrow key, undo.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     const timed = (expr) => page.eval(`(async () => { const t0 = performance.now(); ${expr}; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return performance.now() - t0; })()`);
     // Key presses through a helper defined in the page, called with fixed text (no code built from values).
     await page.eval('window.__key = (key, mods = {}) => document.querySelector(".sk-editor").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods }))');
@@ -1466,7 +1466,7 @@ test('the format\'s limits: a change that would pass them is not done, with a no
     // 19,999 elements: one more fits, two don't; duplicating them all doesn't.
     await openMade(page, `Array.from({ length: 19999 }, (_, i) => ({ id: 'e' + i, type: 'rectangle', x: (i % 200) * 20, y: Math.floor(i / 200) * 20, w: 10, h: 10, seed: i }))`);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('a', { ctrl: true });
     await page.press('d', { ctrl: true });
     assert.match(await statusText(page), /go past what a drawing can hold/);
@@ -1487,7 +1487,7 @@ test('the format\'s limits: a change that would pass them is not done, with a no
     await page.click('#menu-button');
     await page.click('#new');
     await page.waitFor('!document.getElementById("canvas").inert && JSON.parse(localStorage.getItem("sketch.drawings")).list.length === 3');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('p');
     // 5,200 moves sent by the page itself (through the DevTools protocol each one waits for a frame).
     const a = at(-200, 0);
@@ -1529,7 +1529,7 @@ test('a save that fails keeps the change, says so and stays on the drawing until
     const second = await page.eval('JSON.parse(localStorage.getItem("sketch.drawings")).active');
     // From now on the browser's storage refuses every write (a full disk, say).
     await page.eval(`(() => { window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); }; return true; })()`);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-50, -50), at(50, 50));
     await page.waitFor('document.getElementById("status").textContent.includes("Could not save")', 5000);
@@ -1563,18 +1563,18 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     const atA = await screen(a);
     const atB = await screen(b);
     // A background tab gets no frames and slow timers: each tab is brought to the front before it is used.
-    const front = async (p) => { await p.send('Page.bringToFront'); await p.eval('document.querySelector(".sk-editor").focus()'); };
+    const front = async (p) => { await p.send('Page.bringToFront'); await p.eval('document.querySelector(".sk-stage").focus()'); };
     const types = async (p, drawing) => JSON.parse(await stored(p, drawing)).elements.map((e) => e.type).join();
     // B draws a box and saves it.
     await front(b);
-    await b.eval('document.querySelector(".sk-editor").focus()');
+    await b.eval('document.querySelector(".sk-stage").focus()');
     await b.press('r');
     await b.drag(atB(-200, -50), atB(-100, 50));
     await new Promise((r) => setTimeout(r, 600));
     assert.deepEqual(JSON.parse(await stored(b, id)).elements.map((e) => e.type), ['rectangle']);
     // A, still showing the drawing as it was, draws an ellipse: B's box is not overwritten.
     await front(a);
-    await a.eval('document.querySelector(".sk-editor").focus()');
+    await a.eval('document.querySelector(".sk-stage").focus()');
     await a.press('o');
     await a.drag(atA(100, -50), atA(200, 50));
     // What is stored, not the notice: it goes after 3.5 s, and a slow runner can take longer than that to save.
@@ -1594,7 +1594,7 @@ test('two tabs on the same drawing: neither overwrites the other, the later chan
     // Back to the copy to continue the rest of the test.
     await a.eval(`[...document.querySelectorAll('#drawings button.drawing-conflict')][0].click()`);
     await a.waitFor('JSON.parse(localStorage.getItem("sketch.drawings")).active !== ' + JSON.stringify(id));
-    await a.eval('document.querySelector(".sk-editor").focus()');
+    await a.eval('document.querySelector(".sk-stage").focus()');
     // A goes on in its copy, B in the original: no more copies.
     await a.press('r');
     await a.drag(atA(100, 100), atA(200, 150));
@@ -1765,7 +1765,7 @@ test('toolbar roving tabindex, and undo/redo disable at the ends of history', { 
     const state = () => page.eval('(() => { const b = (l) => document.querySelector(`.sk-bottom button[aria-label="${l}"]`); return { undo: b("Undo").disabled, redo: b("Redo").disabled }; })()');
     assert.deepEqual(await state(), { undo: true, redo: true }, 'nothing to undo or redo at the start');
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-40, -40), at(40, 40));
     assert.deepEqual(await state(), { undo: false, redo: true }, 'a drawn shape can be undone');
@@ -1832,7 +1832,7 @@ test('removing a library item asks for confirmation', { skip }, async () => {
   try {
     await open(page);
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-60, -40), at(60, 40)); // a shape, left selected
     await page.press('L', { shift: true });
@@ -1862,7 +1862,7 @@ test('presentation ink: Clear is recoverable, and the pen disables at the cap', 
     await open(page);
     const atDraw = await screen(page);
     // A shape, so the slide has bounds to fit.
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(atDraw(-200, -120), atDraw(200, 120));
     await page.press('Escape');
@@ -1914,7 +1914,7 @@ test('the presentation pen with a stylus: touches ignored after it, the cap insi
     await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
     await page.click('#td-insert');
     await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('Escape');
     const before = await scene(page);
     await page.press('P', { shift: true });
@@ -2103,7 +2103,7 @@ test('the save-state indicator, and a persistent banner when storage is only in 
     await open(ok);
     assert.equal(await ok.eval('document.getElementById("memory-banner").hidden'), true, 'no banner with real storage');
     const at = await screen(ok);
-    await ok.eval('document.querySelector(".sk-editor").focus()');
+    await ok.eval('document.querySelector(".sk-stage").focus()');
     await ok.press('r');
     await ok.drag(at(-40, -40), at(40, 40));
     assert.equal(await ok.waitFor('document.getElementById("save-state").dataset.state === "saved" ? "saved" : false', 15000), 'saved');
@@ -2123,7 +2123,7 @@ test('the save-state indicator, and a persistent banner when storage is only in 
     assert.equal(await mem.eval('document.getElementById("save-state").dataset.state'), 'session');
     // Drawing still works, and the state never flips to "saved" (nothing is truly kept).
     const at = await screen(mem);
-    await mem.eval('document.querySelector(".sk-editor").focus()');
+    await mem.eval('document.querySelector(".sk-stage").focus()');
     await mem.press('r');
     await mem.drag(at(-40, -40), at(40, 40));
     await new Promise((r) => setTimeout(r, 700));
@@ -2142,7 +2142,7 @@ test('deleting a drawing mid-edit does not strand the save indicator at "Saving�
     await open(page);
     await page.eval('window.confirm = () => true');
     const at = await screen(page);
-    await page.eval('document.querySelector(".sk-editor").focus()');
+    await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('r');
     await page.drag(at(-40, -40), at(40, 40)); // a change → the chip reads "Saving…"
     assert.equal(await page.eval('document.getElementById("save-state").dataset.state'), 'saving');
@@ -2225,5 +2225,239 @@ test('every language in the menu is reachable at phone, tablet and desktop width
     } finally {
       await page.close();
     }
+  }
+});
+
+test('the accessible elements list: the AX tree exposes the drawing, and the keyboard navigates it and moves selection', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    // A rectangle with text, and an ellipse, made with the keyboard.
+    await page.press('r');
+    await page.press('Enter');          // a rectangle in the centre
+    await page.press('Enter');          // write inside it
+    await page.waitFor('!document.querySelector(".sk-textbox").hidden');
+    await page.type('Hello');
+    await page.press('Escape');
+    await page.press('Escape');         // nothing selected
+    await page.press('o');
+    await page.press('Enter');          // an ellipse
+    await page.press('Escape');
+
+    // role="application" is scoped to the drawing surface; the editor root is a navigable group.
+    assert.equal(await page.eval('document.querySelector(".sk-stage").getAttribute("role")'), 'application');
+    assert.equal(await page.eval('document.querySelector(".sk-editor").getAttribute("role")'), 'group');
+    assert.equal(await page.eval('document.querySelector(".sk-canvas").getAttribute("aria-hidden")'), 'true');
+    assert.equal(await page.eval('document.querySelector(".sk-scene-list").getAttribute("role")'), 'listbox');
+
+    // The real accessibility tree exposes the list with its options named by type and text.
+    await page.send('Accessibility.enable');
+    const { nodes } = await page.send('Accessibility.getFullAXTree');
+    const live = nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '' }));
+    const listbox = live.find((n) => n.role === 'listbox' && /Drawing elements/.test(n.name));
+    assert.ok(listbox, `a listbox named "Drawing elements" is in the AX tree (roles seen: ${[...new Set(live.map((n) => n.role))].join(', ')})`);
+    const optionNames = live.filter((n) => n.role === 'option').map((n) => n.name);
+    assert.ok(optionNames.some((n) => /Hello/.test(n)), `an option carries the rectangle's text (options: ${optionNames.join(' | ')})`);
+    assert.ok(optionNames.some((n) => /ellipse/i.test(n)), `an option names the ellipse (options: ${optionNames.join(' | ')})`);
+    // The application surface has an accessible description (the keyboard help).
+    assert.match(await page.eval('document.getElementById(document.querySelector(".sk-stage").getAttribute("aria-describedby")).textContent'), /Tab/);
+
+    // Keyboard: clicking an option selects its element; the arrow keys move through the list and move the
+    // selection with them, without touching the canvas.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.match(await page.eval('document.querySelector(".sk-sr[aria-live]").textContent'), /Selected:/, 'reaching an option selects it');
+    assert.equal(await page.eval('document.querySelectorAll(".sk-scene-list [role=option]")[0].getAttribute("aria-selected")'), 'true');
+    await page.eval('document.querySelectorAll(".sk-scene-list [role=option]")[0].focus()');
+    await page.press('ArrowDown');
+    const selectedIndex = await page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].findIndex((li) => li.getAttribute("aria-selected") === "true")');
+    assert.equal(selectedIndex, 1, 'the arrow key moved the selection to the next element in the list');
+    // The list stays in sync: delete the selected element and it leaves the list.
+    const before = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('Delete');
+    const after = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    assert.equal(after, before - 1, 'deleting an element removes its option');
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the accessible list syncs on group, lock and undo; a locked item is read-only in the list', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    const names = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].map((li) => li.textContent)');
+    let ns = await names();
+    assert.equal(ns.filter((n) => /rectangle/.test(n)).length, 2, `two rectangles listed: ${ns.join(' | ')}`);
+
+    // Grouping changes the options' names without changing their ids or order: the id-only cache signature used
+    // to skip this rebuild, leaving the list stale. Now it rebuilds.
+    await page.press('a', { ctrl: true });
+    await page.press('g', { ctrl: true });
+    ns = await names();
+    assert.equal(ns.filter((n) => /grouped/.test(n)).length, 2, `grouping shows in the list: ${ns.join(' | ')}`);
+
+    // Undo (same ids, changed content) brings the list back.
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('z', { ctrl: true });
+    ns = await names();
+    assert.ok(!ns.some((n) => /grouped/.test(n)), `undo removed the grouping from the list: ${ns.join(' | ')}`);
+
+    // Locking: the items stay in the list to be inspected, but are marked disabled and locked.
+    await page.press('a', { ctrl: true });
+    await page.press('l', { ctrl: true, shift: true });
+    const locked = await page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].map((li) => `${li.getAttribute("aria-disabled")}|${li.textContent}`)');
+    assert.ok(locked.length === 2 && locked.every((s) => /^true\|.*locked/.test(s)), `locked items are aria-disabled and say locked: ${locked.join(' | ')}`);
+
+    // The list must not be a way around the lock: reaching a locked option does not make it the selection, so a
+    // following Delete on the canvas can't remove it.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.equal(await page.eval('document.querySelector(".sk-scene-list [role=option]").getAttribute("aria-selected")'), 'false', 'a locked item is not selected from the list');
+    const before = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('Delete');
+    assert.equal(await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length'), before, 'a locked element is not deleted through the list');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the list selection clears with the canvas: tool change, blank click and marquee', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    const selectedCount = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].filter((li) => li.getAttribute("aria-selected") === "true").length');
+
+    // Select one through the list, then a drawing-tool shortcut clears the canvas selection — the list follows.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selectedCount() >= 1, 'an option is selected');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('o');
+    assert.equal(await selectedCount(), 0, 'changing tool cleared the list selection');
+
+    // Select again, then a click on empty canvas clears it.
+    await page.press('v');
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selectedCount() >= 1);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.mouseClick(at(0, 180));
+    assert.equal(await selectedCount(), 0, 'a blank click cleared the list selection');
+
+    // A marquee over both is reflected in the list.
+    await page.drag(at(-220, -120), at(220, 120));
+    assert.equal(await selectedCount(), 2, 'a marquee selection is reflected in the list');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a locked member of a selected group is never deleted, moved or restyled', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const base = { type: 'rectangle', w: 100, h: 60, stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, fontSize: 20, group: 'g' };
+      const els = [
+        { ...base, id: 'a', x: -160, y: -40, seed: 1 },
+        { ...base, id: 'b', x: 80, y: -40, seed: 2, locked: true },
+      ];
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    const bOpt = '.sk-scene-list [role=option][data-id="b"]';
+
+    // Ctrl+A is a canvas selection path: free() leaves the locked element out, but selecting its unlocked group-
+    // mate pulls it into `selected` through the group. The list shows it locked/disabled and NOT selected.
+    await page.press('a', { ctrl: true });
+    assert.equal(await page.eval(`document.querySelector('${bOpt}').getAttribute('aria-disabled')`), 'true', 'the locked member is disabled in the list');
+    assert.equal(await page.eval(`document.querySelector('${bOpt}').getAttribute('aria-selected')`), 'false', 'the locked member is not shown selected');
+
+    // Move: an arrow key moves the unlocked member only.
+    await page.press('ArrowRight');
+    let s = await scene(page);
+    assert.equal(s.elements.find((e) => e.id === 'b').x, 80, 'the locked member did not move');
+    assert.equal(s.elements.find((e) => e.id === 'a').x, -159, 'the unlocked member moved');
+
+    // Restyle: the locked member keeps its stroke.
+    await page.press('a', { ctrl: true });
+    const color = 'input[aria-label="Other stroke color"]';
+    await page.fill(color, '#ff0000');
+    await page.eval(`${page.sel(color)}.dispatchEvent(new Event('change', { bubbles: true }))`);
+    s = await scene(page);
+    assert.equal(s.elements.find((e) => e.id === 'b').stroke, '#1e1e1e', 'the locked member kept its stroke');
+    assert.equal(s.elements.find((e) => e.id === 'a').stroke, '#ff0000', 'the unlocked member was restyled');
+
+    // Delete: the locked member survives; the unlocked one goes. (Refocus the surface: the colour input held focus.)
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('a', { ctrl: true });
+    await page.press('Delete');
+    s = await scene(page);
+    assert.ok(s.elements.some((e) => e.id === 'b'), 'the locked member was not deleted');
+    assert.ok(!s.elements.some((e) => e.id === 'a'), 'the unlocked member was deleted');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a marquee that becomes a pinch still syncs the selection to the live region and the list', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    await page.press('v');
+    const selCount = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].filter((li) => li.getAttribute("aria-selected") === "true").length');
+    const live = () => page.eval('document.querySelector(".sk-sr[aria-live]").textContent');
+
+    // Select one through the list, so there is a selection for the marquee to clear.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selCount() >= 1, 'an option is selected to start');
+
+    // A first touch on blank canvas starts a marquee that clears the selection; a second touch turns it into a
+    // pinch. The clear must be flushed to the live region and the list despite the pinch.
+    const blank = at(0, 240);
+    const p2 = at(80, 240);
+    await page.touch('touchStart', [{ x: blank.x, y: blank.y, id: 0 }]);
+    await page.touch('touchStart', [{ x: blank.x, y: blank.y, id: 0 }, { x: p2.x, y: p2.y, id: 1 }]);
+    await page.touch('touchEnd', []);
+    assert.equal(await selCount(), 0, 'the blank-clear marquee is reflected after the pinch');
+    assert.equal(await live(), '', 'the live region cleared too');
+
+    // A partially-dragged marquee that selects the left rectangle, then a pinch: the selection survives.
+    const corner = at(-260, -120);
+    const over = at(0, 120);
+    await page.touch('touchStart', [{ x: corner.x, y: corner.y, id: 0 }]);
+    await page.touch('touchMove', [{ x: over.x, y: over.y, id: 0 }]);
+    await page.touch('touchStart', [{ x: over.x, y: over.y, id: 0 }, { x: p2.x, y: p2.y, id: 1 }]);
+    await page.touch('touchEnd', []);
+    assert.ok(await selCount() >= 1, 'the marquee selection survived the pinch conversion');
+    assert.match(await live(), /Selected:/, 'and the live region names the selection');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
   }
 });
