@@ -16,6 +16,39 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Fix enforceLock: relative z-order anchoring, unlock a directly-locked bound text (confirmation pass)
+- **Phase / issue:** P33
+- **What:** (engine) Two MEDIUM bugs the Codex confirmation pass found in the new z-order/lock logic, fixed with
+  regressions. (1) Absolute-index anchoring reordered untouched survivors on a delete/insert: with `[A, L(locked),
+  B]`, deleting A proposed `[L, B]` but the numeric-index weave consumed B to fill index 0 before emitting L,
+  returning `[B, L]` (B pulled below the locked element) — and it defeated `addElement`'s "frames behind"
+  placement when a locked anchor sat at an early index. Fixed by splitting the two kinds of change:
+  a SAME-MEMBERSHIP change (reorder/move/restyle/lock toggle) still anchors each locked element at its prev index
+  with the rest flowing around it (explicit reorder works); an INSERT/DELETE now keeps the present elements in
+  their proposed order (the sink does not reorder, so a survivor is never pulled across an anchor) and re-inserts
+  any dropped locked element at its position RELATIVE to the surviving elements (prev order), so a prepended frame
+  still lands before the anchor and a deletion before the anchor doesn't drag a later element across it.
+  (2) "Unlock all" could not unlock a directly-locked bound text (own `locked===true`, valid in the format /
+  importable from Excalidraw): the unlock-toggle test excluded bound text, so step 3 re-locked it and, if its
+  container was also unlocked, it stayed silently locked and unselectable. Fixed by detecting removal of an
+  element's OWN `locked` flag regardless of bound-text status (container inheritance still keeps a bound text
+  protected while its container stays locked). Both kept O(n).
+- **Why:** The first fix had corrected the HIGH binding-sync-order bug but introduced a z-order regression and
+  missed a bound-text unlock path; a locked element silently changing stacking, dragging an untouched neighbour,
+  or a bound text that can never be unlocked are all correctness/trust defects in engine code Snowlog copies.
+- **Rejected:** Keeping one z-order path for both cases (the two cases genuinely want opposite things — an
+  explicit reorder lets unlocked cross a fixed anchor index, a delete must not pull survivors across), so the
+  split is the simplest correct design; a per-anchor scan to place dropped elements (would be O(n·anchors)) — a
+  single ordered flush keeps it O(n).
+- **Files:** js/editor.js, tests/editor.test.mjs
+- **Commits:** this one (updates the P33 feature).
+- **Tested:** `npm test` 136 (+5: delete before a locked anchor keeps survivor order; prepend a frame before the
+  anchor; trailing insert keeps the new element after the anchor; Unlock all clears a directly-locked bound text
+  with the container locked and with it unlocked). `npm run test:e2e` 64 in Chrome. Semgrep p/default clean;
+  portable build OK (532 KB, 12 modules); check-records, test-check-records, test-guard, test-githooks pass.
+  `scene.js` contracts untouched; licence markers intact.
+- **Pending:** the owner reviews and pushes; Snowlog inherits the corrected `enforceLock` on the next re-copy.
+
 ## 2026-12-19 — Fix enforceLock: sync on the final membership, anchor locked z-order (adversarial pass)
 - **Phase / issue:** P33
 - **What:** (engine) Two bugs the Codex adversarial pass found in `enforceLock` itself, both fixed with their

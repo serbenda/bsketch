@@ -248,16 +248,19 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
 // `containerId`) whose container is locked — a bound text has no independent existence, so it is locked with its
 // shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does not lock
 // the connector (you may still move or edit it — the locked shape never moves). Lock state is read from `prev`,
-// so a change that only toggles an element's own `locked` flag ("Unlock all", or locking an unlocked element)
-// passes through: an unlock removes it from the protected set, a lock does not yet make it protected this round.
+// so a change that only removes an element's own `locked` flag ("Unlock all") passes through — for a directly
+// locked bound text too — and locking an unlocked element does not yet make it protected this round.
 //
 // The order matters (an earlier version synced the untrusted proposal first and leaked mutations past the lock):
-//   1. Build the canonical membership and z-order. Protected elements are ANCHORS: each keeps its PREV object
-//      (frozen geometry/style/group/bindings) and its PREV index as a z-order anchor; a locked element the
-//      proposal dropped is put back (a locked element is never deleted). Every other element (unlocked, new, or
-//      just-unlocked) takes its PROPOSED object and the proposed relative order, woven around the anchors — so an
-//      ordinary reorder of unlocked elements leaves a locked element's stacking unchanged, and a deletion keeps
-//      the legitimate unlocked reorder and new elements at their proposed slot.
+//   1. Build the canonical membership and z-order. Protected elements are ANCHORS, each frozen to its PREV
+//      object (geometry/style/group/bindings). z-order is preserved two ways, because the two kinds of change
+//      want opposite things: a SAME-MEMBERSHIP change (reorder/move/restyle/lock toggle) is an explicit
+//      stacking edit, so each anchor keeps its PREV index and the other elements flow around it in proposed
+//      order (an unlocked reorder still works); an INSERT/DELETE keeps the present elements in their proposed
+//      order (the sink does not reorder, so a survivor is never pulled across an anchor — the old numeric-index
+//      weave did that) and re-inserts any dropped locked element at its position RELATIVE to the surviving
+//      elements, in prev order (so a deleted element before an anchor doesn't drag a later one across it, and a
+//      prepended frame still lands before the anchor).
 //   2. Sync bindings against that FINAL membership, so an unlocked connector or bound text follows its real,
 //      present target (a re-inserted locked container included) and a locked container's bound children stay
 //      attached.
@@ -269,28 +272,47 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
 export function enforceLock(prev, proposed) {
   const prevById = new Map(prev.map((e) => [e.id, e]));
   const nextById = new Map(proposed.map((e) => [e.id, e]));
-  // Direct-lock anchors: an element locked in `prev`, unless this change unlocks it (present in the proposal with
-  // its own `locked` cleared — the "Unlock all" toggle). A bound text inherits its container's anchor state.
-  const unlockToggled = (e) => !!e.locked && !E.isBoundText(e) && nextById.has(e.id) && !nextById.get(e.id).locked;
+  // Direct-lock anchors: an element locked in `prev`, unless this change removes its OWN `locked` flag (present
+  // in the proposal without it — the "Unlock all" toggle, which must be able to unlock a directly-locked bound
+  // text too). A bound text whose own flag is not set inherits its container's anchor state.
+  const unlockToggled = (e) => !!e.locked && nextById.has(e.id) && !nextById.get(e.id).locked;
   const directAnchor = new Set();
   for (const e of prev) if (e.locked && !unlockToggled(e)) directAnchor.add(e.id);
   const protectedIds = new Set(
     prev.filter((e) => directAnchor.has(e.id) || (E.isBoundText(e) && directAnchor.has(e.containerId))).map((e) => e.id),
   );
 
-  // 1. Canonical membership + z-order: anchors (prev objects) woven into the proposed non-anchor order at their
-  //    prev indices.
+  // 1. Canonical membership + z-order (anchors always pushed as their frozen PREV object).
   const prevIndex = new Map(prev.map((e, i) => [e.id, i]));
-  const anchors = prev.filter((e) => protectedIds.has(e.id)); // prev order → prev-index ascending
-  const others = proposed.filter((e) => !protectedIds.has(e.id)); // proposed order, proposed objects
+  const frozen = (e) => (protectedIds.has(e.id) ? prevById.get(e.id) : e);
   const canonical = [];
-  let oi = 0;
-  for (const a of anchors) {
-    const target = prevIndex.get(a.id);
-    while (canonical.length < target && oi < others.length) canonical.push(others[oi++]);
-    canonical.push(a);
+  const sameMembership = proposed.length === prev.length && proposed.every((e) => prevById.has(e.id));
+  if (sameMembership) {
+    // Explicit stacking edit: each anchor keeps its PREV index; the rest fill the remaining slots in proposed
+    // order (so an unlocked reorder flows around the fixed anchors).
+    const anchors = prev.filter((e) => protectedIds.has(e.id)); // prev order → prev-index ascending
+    const others = proposed.filter((e) => !protectedIds.has(e.id)); // proposed order
+    let oi = 0;
+    for (const a of anchors) {
+      const target = prevIndex.get(a.id);
+      while (canonical.length < target && oi < others.length) canonical.push(others[oi++]);
+      canonical.push(a);
+    }
+    while (oi < others.length) canonical.push(others[oi++]);
+  } else {
+    // Insert/delete: keep the present elements in their proposed order; re-insert any dropped locked element at
+    // its position relative to the surviving elements (prev order), never at a stale numeric index.
+    const dropped = prev.filter((e) => protectedIds.has(e.id) && !nextById.has(e.id)); // prev order (idx ascending)
+    let di = 0;
+    for (const e of proposed) {
+      if (prevById.has(e.id)) {
+        // flush dropped anchors that preceded this surviving element in prev
+        while (di < dropped.length && prevIndex.get(dropped[di].id) < prevIndex.get(e.id)) canonical.push(dropped[di++]);
+      }
+      canonical.push(frozen(e));
+    }
+    while (di < dropped.length) canonical.push(dropped[di++]);
   }
-  while (oi < others.length) canonical.push(others[oi++]);
 
   // 2. Sync bindings against the final membership.
   const synced = E.syncBindings(canonical);

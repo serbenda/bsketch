@@ -261,3 +261,45 @@ test('enforce lock: a wholly-unlocked reorder is unchanged', () => {
   const out = enforceLock([rect('a', 0, 0), rect('b', 0, 100), rect('c', 0, 200)], [rect('c', 0, 200), rect('a', 0, 0), rect('b', 0, 100)]);
   assert.deepEqual(out.map((e) => e.id), ['c', 'a', 'b'], 'no locked element → the proposed order stands');
 });
+
+// Confirmation pass: a membership change (delete/insert) must not reorder untouched survivors around an anchor,
+// and "Unlock all" must clear a directly-locked bound text.
+
+test('enforce lock: deleting an element before a locked anchor keeps the survivors in order (no pull across)', () => {
+  const prev = [rect('A', 0, 0), rect('L', 0, 100, { locked: true }), rect('B', 0, 200)];
+  const out = enforceLock(prev, [prev[1], prev[2]]); // A deleted, L and B kept in order
+  assert.deepEqual(out.map((e) => e.id), ['L', 'B'], 'B is not pulled below the locked L when A is deleted');
+});
+
+test('enforce lock: a prepended frame lands before a locked anchor at an early index', () => {
+  const L = rect('L', 0, 0, { locked: true });
+  const X = rect('X', 0, 100);
+  const F = { id: 'F', type: 'frame', x: 0, y: 0, w: 400, h: 300, name: 'f' };
+  const out = enforceLock([L, X], [F, L, X]); // addElement prepends a frame
+  assert.deepEqual(out.map((e) => e.id), ['F', 'L', 'X'], 'the frame is placed behind, before the locked anchor');
+});
+
+test('enforce lock: a locked anchor keeps its index on a trailing insert, new element after it', () => {
+  const L = rect('L', 0, 0, { locked: true });
+  const X = rect('X', 0, 100);
+  const N = rect('N', 0, 200);
+  const out = enforceLock([L, X], [L, X, N]); // append a new element
+  assert.deepEqual(out.map((e) => e.id), ['L', 'X', 'N'], 'the new element keeps its proposed slot after the anchor');
+});
+
+test('enforce lock: Unlock all clears a directly-locked bound text (container also locked)', () => {
+  const box = { ...E.createElement('rectangle', 0, 0), id: 'box', w: 200, h: 120, locked: true };
+  const txt = { id: 't', type: 'text', containerId: 'box', x: 10, y: 10, fontSize: 20, text: 'Hi', locked: true };
+  const base = E.syncBindings([box, txt]);
+  const out = enforceLock(base, base.map((e) => { const { locked, ...rest } = e; return rest; }));
+  assert.ok(!out.find((e) => e.id === 'box').locked, 'the container unlocks');
+  assert.ok(!out.find((e) => e.id === 't').locked, 'the directly-locked bound text unlocks too (not silently stuck)');
+});
+
+test('enforce lock: Unlock all clears a directly-locked bound text whose container is unlocked', () => {
+  const box = { ...E.createElement('rectangle', 0, 0), id: 'box', w: 200, h: 120 };
+  const txt = { id: 't', type: 'text', containerId: 'box', x: 10, y: 10, fontSize: 20, text: 'Hi', locked: true };
+  const base = E.syncBindings([box, txt]);
+  const out = enforceLock(base, base.map((e) => { const { locked, ...rest } = e; return rest; }));
+  assert.ok(!out.find((e) => e.id === 't').locked, 'the directly-locked bound text unlocks');
+});

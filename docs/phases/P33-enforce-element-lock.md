@@ -54,15 +54,18 @@ None expected (no new entry point); tightening an existing control.
 ## Result
 - **What was done:** in two commits (plan, then the feature). Added one central effective-lock guard and routed
   every mutation through it, instead of the previous scattered per-sink checks:
-  - New exported pure function `enforceLock(prev, proposed)` (DOM-free, unit-tested). Order matters (an
-    adversarial pass caught an earlier version that synced the untrusted proposal first and leaked mutations past
-    the lock): it (a) builds the canonical membership and z-order — each protected element is a z-order ANCHOR
-    kept at its prev object and prev index, a dropped locked element is re-inserted, and the proposed unlocked/new
-    elements are woven around the anchors in their proposed order; (b) runs `syncBindings` against that FINAL
-    membership (so unlocked bound elements follow their real targets and a locked container's bound children stay
-    attached); (c) re-freezes the anchors and validates every binding reference against the final set, dropping
-    only dangling ones. The editor's single mutation boundary `update()` now calls it in place of bare
-    `syncBindings`, and `reorder` was routed through `update` too, so no path bypasses the guard. O(n).
+  - New exported pure function `enforceLock(prev, proposed)` (DOM-free, unit-tested). Order matters (two Codex
+    passes hardened it): it (a) builds the canonical membership and z-order — each protected element is frozen to
+    its prev object, a dropped locked element is re-inserted (never deleted), and z-order is kept per change kind:
+    a same-membership change (reorder/move/restyle/lock toggle) anchors each locked element at its prev index
+    with the rest flowing around it, while an insert/delete keeps the present elements in their proposed order
+    (no survivor pulled across an anchor) and re-inserts a dropped locked element at its position relative to the
+    surviving elements; (b) runs `syncBindings` against that FINAL membership (so unlocked bound elements follow
+    their real targets and a locked container's bound children stay attached); (c) re-freezes the anchors and
+    validates every binding reference against the final set, dropping only dangling ones. Lock state is read from
+    `prev`, so "Unlock all" clears an element's own `locked` flag — a directly-locked bound text included. The
+    editor's single mutation boundary `update()` now calls it in place of bare `syncBindings`, and `reorder` was
+    routed through `update` too, so no path bypasses the guard. O(n).
   - **Effective-lock rule (documented in the code):** an element's own `locked` flag, OR a bound text (a `text`
     with a `containerId`) whose container is locked — a bound text has no independent existence, so it is locked
     with its shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does
@@ -83,14 +86,16 @@ None expected (no new entry point); tightening an existing control.
     guard backs it.
   - P32's selection-highlight semantics are kept: a group outline may still visually include a locked member;
     the invariant is about MUTATION, not what is drawn selected. A wholly-unlocked selection is unchanged.
-- **How it was tested:** `npm test` 131 (15 enforce-lock unit tests: move freeze; non-locked still editable;
+- **How it was tested:** `npm test` 136 (20 enforce-lock unit tests: move freeze; non-locked still editable;
   lock/unlock toggle pass-through; locked connector vs a moving target, with the unlocked control that *does*
   follow; target-deletion drops the dangling ref and keeps geometry; bound-text-under-locked-container; group/
-  ungroup locked member; delete re-insert keeping order; a brand-new element kept; plus the 6 adversarial-pass
-  counterexamples: an unlocked arrow follows the frozen locked container not its proposed move; a deleted locked
-  container is re-inserted with its bound text and locked connector still attached; a locked element keeps its
-  z-order when an unlocked one is sent behind it; unlocked reorder around a locked anchor; deletion safety keeps
-  the unlocked reorder and a new element at its slot; a wholly-unlocked reorder is unchanged).
+  ungroup locked member; delete re-insert keeping order; a brand-new element kept; the adversarial-pass
+  counterexamples — an unlocked arrow follows the frozen locked container not its proposed move, a deleted locked
+  container is re-inserted with its bound text and locked connector still attached, a locked element keeps its
+  z-order when an unlocked one is sent behind it, unlocked reorder around a locked anchor, a wholly-unlocked
+  reorder unchanged; and the confirmation-pass regressions — deleting an element before a locked anchor keeps
+  survivor order, a prepended frame lands before the anchor, a trailing insert keeps the new element after it,
+  and "Unlock all" clears a directly-locked bound text with the container locked and with it unlocked).
   `npm run test:e2e` 64 in Chrome (4 new, all via the canvas Ctrl+A / accessible-list path: a locked
   connector frozen while its target moves and when the target is deleted; a locked text leftover that Enter does
   not edit and that unlocks cleanly; a locked line leftover that `[`/`]` and Alt+Arrow cannot rotate or resize;
