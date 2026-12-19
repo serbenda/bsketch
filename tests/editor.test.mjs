@@ -84,6 +84,16 @@ test('scene model: a locked element is marked locked in its name and flag', () =
   assert.equal(items[1].name, 'rectangle, locked');
 });
 
+test('scene model: a locked element is never shown as selected, even when its group is selected', () => {
+  const els = [rect('a', 0, 0, { group: 'g' }), rect('b', 0, 100, { group: 'g', locked: true })];
+  // Both ids selected (as happens when picking the group), but the locked member must not read as selected.
+  const { items } = sceneModel(els, { selected: ['a', 'b'] });
+  const byId = Object.fromEntries(items.map((it) => [it.id, it]));
+  assert.equal(byId.a.selected, true);
+  assert.equal(byId.b.selected, false, 'the locked group member is not shown selected');
+  assert.equal(byId.b.locked, true);
+});
+
 test('scene model: a large selection is O(n), array or Set, with the same result', () => {
   const n = 20000; // the supported maximum
   const els = Array.from({ length: n }, (_, i) => rect(`r${i}`, (i % 200) * 10, Math.floor(i / 200) * 10));

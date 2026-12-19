@@ -143,4 +143,12 @@ exactly as P31 documented. No new entry point → no new THREAT_MODEL row expect
   (tool change, blank click, marquee) now syncs the live region and the list; `sceneModel` normalises an array
   `selected` to a Set so a 20,000-element scene stays O(n); and the `{type}: {text}` / `locked` seam strings are
   complete across the eight languages. Regressions added (unit + e2e). `npm test` 115, `npm run test:e2e` 58.
+- **Review follow-up 2 (2026-12-19):** Codex's confirmation pass cleared the signature/i18n/O(n)/contracts and
+  found two more, both fixed (WORKLOG "Enforce the element lock at the mutation boundary…"): the element lock is
+  now enforced at every mutation (delete, move, resize, rotate, restyle, reorder), so a locked member pulled into
+  the selection through an unlocked group-mate — on the canvas or through the list — is never changed, and the
+  list never shows a locked element as selected; and a marquee that becomes a pinch now flushes the selection to
+  the live region and the list. Regressions added (unit + e2e, with a CDP touch helper). `npm test` 116,
+  `npm run test:e2e` 60. The lock invariant "a locked element is never deleted/moved/restyled, however selected"
+  now holds on both the list and the canvas paths.
 - **PR:** # (the agent doesn't push; the owner reviews and pushes)

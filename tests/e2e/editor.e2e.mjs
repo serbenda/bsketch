@@ -2367,3 +2367,97 @@ test('the list selection clears with the canvas: tool change, blank click and ma
     await page.close();
   }
 });
+
+test('a locked member of a selected group is never deleted, moved or restyled', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.eval(`(() => {
+      const base = { type: 'rectangle', w: 100, h: 60, stroke: '#1e1e1e', fill: 'transparent', fillStyle: 'hachure', width: 2, dashed: false, roughness: 1, opacity: 1, fontSize: 20, group: 'g' };
+      const els = [
+        { ...base, id: 'a', x: -160, y: -40, seed: 1 },
+        { ...base, id: 'b', x: 80, y: -40, seed: 2, locked: true },
+      ];
+      localStorage.setItem('sketch.current', JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els }));
+    })()`);
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    const bOpt = '.sk-scene-list [role=option][data-id="b"]';
+
+    // Ctrl+A is a canvas selection path: free() leaves the locked element out, but selecting its unlocked group-
+    // mate pulls it into `selected` through the group. The list shows it locked/disabled and NOT selected.
+    await page.press('a', { ctrl: true });
+    assert.equal(await page.eval(`document.querySelector('${bOpt}').getAttribute('aria-disabled')`), 'true', 'the locked member is disabled in the list');
+    assert.equal(await page.eval(`document.querySelector('${bOpt}').getAttribute('aria-selected')`), 'false', 'the locked member is not shown selected');
+
+    // Move: an arrow key moves the unlocked member only.
+    await page.press('ArrowRight');
+    let s = await scene(page);
+    assert.equal(s.elements.find((e) => e.id === 'b').x, 80, 'the locked member did not move');
+    assert.equal(s.elements.find((e) => e.id === 'a').x, -159, 'the unlocked member moved');
+
+    // Restyle: the locked member keeps its stroke.
+    await page.press('a', { ctrl: true });
+    const color = 'input[aria-label="Other stroke color"]';
+    await page.fill(color, '#ff0000');
+    await page.eval(`${page.sel(color)}.dispatchEvent(new Event('change', { bubbles: true }))`);
+    s = await scene(page);
+    assert.equal(s.elements.find((e) => e.id === 'b').stroke, '#1e1e1e', 'the locked member kept its stroke');
+    assert.equal(s.elements.find((e) => e.id === 'a').stroke, '#ff0000', 'the unlocked member was restyled');
+
+    // Delete: the locked member survives; the unlocked one goes. (Refocus the surface: the colour input held focus.)
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('a', { ctrl: true });
+    await page.press('Delete');
+    s = await scene(page);
+    assert.ok(s.elements.some((e) => e.id === 'b'), 'the locked member was not deleted');
+    assert.ok(!s.elements.some((e) => e.id === 'a'), 'the unlocked member was deleted');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a marquee that becomes a pinch still syncs the selection to the live region and the list', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    await page.press('v');
+    const selCount = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].filter((li) => li.getAttribute("aria-selected") === "true").length');
+    const live = () => page.eval('document.querySelector(".sk-sr[aria-live]").textContent');
+
+    // Select one through the list, so there is a selection for the marquee to clear.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selCount() >= 1, 'an option is selected to start');
+
+    // A first touch on blank canvas starts a marquee that clears the selection; a second touch turns it into a
+    // pinch. The clear must be flushed to the live region and the list despite the pinch.
+    const blank = at(0, 240);
+    const p2 = at(80, 240);
+    await page.touch('touchStart', [{ x: blank.x, y: blank.y, id: 0 }]);
+    await page.touch('touchStart', [{ x: blank.x, y: blank.y, id: 0 }, { x: p2.x, y: p2.y, id: 1 }]);
+    await page.touch('touchEnd', []);
+    assert.equal(await selCount(), 0, 'the blank-clear marquee is reflected after the pinch');
+    assert.equal(await live(), '', 'the live region cleared too');
+
+    // A partially-dragged marquee that selects the left rectangle, then a pinch: the selection survives.
+    const corner = at(-260, -120);
+    const over = at(0, 120);
+    await page.touch('touchStart', [{ x: corner.x, y: corner.y, id: 0 }]);
+    await page.touch('touchMove', [{ x: over.x, y: over.y, id: 0 }]);
+    await page.touch('touchStart', [{ x: over.x, y: over.y, id: 0 }, { x: p2.x, y: p2.y, id: 1 }]);
+    await page.touch('touchEnd', []);
+    assert.ok(await selCount() >= 1, 'the marquee selection survived the pinch conversion');
+    assert.match(await live(), /Selected:/, 'and the live region names the selection');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

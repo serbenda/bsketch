@@ -165,6 +165,11 @@ async function openPage(browser, { initScript, offline = false, width = 1280, he
       }
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', buttons: 0, clickCount: 1, modifiers });
     },
+    // Raw touch points (for multi-finger gestures like pinch). `points` is the full set of active touch points,
+    // each { x, y, id }; `type` is touchStart / touchMove / touchEnd. Chrome turns these into pointer events.
+    async touch(type, points) {
+      await send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    },
     async mouseClick(p, { count = 1, shift = false } = {}) {
       const modifiers = shift ? 8 : 0;
       for (let i = 1; i <= count; i++) {

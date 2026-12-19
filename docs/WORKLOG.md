@@ -16,6 +16,32 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Enforce the element lock at the mutation boundary; sync a marquee that becomes a pinch
+- **Phase / issue:** P32
+- **What:** (engine) Two more fixes from Codex's confirmation pass.
+  (1) A locked element is now never deleted, moved, resized, rotated, restyled or reordered — enforced at each
+  mutation (`removeIds`, `moved`, `setStyle`, the resize/rotate/`[`/`]`/Alt-arrow paths, `reorder`) — so a locked
+  member pulled into `selected` through an unlocked group-mate (on the canvas via Ctrl+A/click, or through the
+  list) survives. The list also never shows a locked element as selected (its `aria-selected` stays false even
+  when the group is highlighted). This closes the group-overrides-lock hole on BOTH the list and the canvas.
+  (2) When a first pointer's marquee (which changed/cleared the selection) becomes a pinch on the second pointer,
+  the conversion now flushes the live region and the list (`announce()`), instead of leaving them at pre-gesture
+  values.
+- **Why:** The lock invariant — a locked element is never deleted/moved/restyled, however it was selected — must
+  hold regardless of grouping or entry path; and a screen reader must never be shown a selection the canvas has
+  already changed, even when a gesture turns into a pinch.
+- **Rejected:** Closing the lock in `expand()`/selection instead of at the mutation (would change selection-
+  highlight semantics the canvas relies on, and is easy to miss a path); carrying a dirty flag through pinch end
+  (flushing at the marquee→pinch conversion is simpler and the pinch end changes no selection).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs, tests/e2e/cdp.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 116 (+1: a locked group-mate is never shown selected); `npm run test:e2e` 60 (+2: a
+  locked member of a selected group is never deleted/moved/restyled via a canvas group-select; a marquee that
+  becomes a pinch still syncs the selection — added a CDP touch helper for the two-finger gesture). Semgrep
+  p/default clean; check-records, test-check-records, test-guard, test-githooks pass; portable build OK (523 KB,
+  12 modules). scene.js untouched (contracts intact).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004).
+
 ## 2026-12-19 — Harden the accessible scene model (adversarial-pass fixes)
 - **Phase / issue:** P32
 - **What:** (engine) Fixed the four bugs and the i18n gap the Codex adversarial pass found in P32.

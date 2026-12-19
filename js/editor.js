@@ -231,7 +231,9 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
     else if (e.group && (groupSize.get(e.group) || 0) > 1) name += `, ${tr('grouped')}`;
     const locked = !!e.locked;
     if (locked) name += `, ${tr('locked')}`;
-    return { id: e.id, type: e.type, name, selected: has(e.id), locked };
+    // A locked element is never the editable selection, so it is never shown as selected — even when an unlocked
+    // group-mate is picked and the group is highlighted on the canvas.
+    return { id: e.id, type: e.type, name, selected: has(e.id) && !locked, locked };
   });
   return { items: entries, total };
 }
@@ -518,7 +520,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     for (const li of kids) li.tabIndex = li === active ? 0 : -1;
   }
   function updateSceneSelection() {
-    for (const li of sceneList.children) if (li.dataset.id) li.setAttribute('aria-selected', String(selected.has(li.dataset.id)));
+    // A locked option never reads as selected (it can't be the editable selection), even if its group is picked.
+    for (const li of sceneList.children) if (li.dataset.id) li.setAttribute('aria-selected', String(selected.has(li.dataset.id) && !li.dataset.locked));
   }
   // Moving to an option focuses it (so it is inspectable) and, unless it is locked or the overflow note, selects
   // its element on the canvas and reveals it (selection follows focus). A locked element is never made the
@@ -868,7 +871,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       if (step) commit();
       // Arrowheads only make sense on arrows and fonts on texts; their defaults ('end', 'hand') are not stored.
       update(scene.elements.map((e) => {
-        if (!selected.has(e.id)) return e;
+        if (!selected.has(e.id) || isLocked(e)) return e; // a locked element is never restyled, however selected
         if ('heads' in patch) {
           if (e.type !== 'arrow') return e;
           const { heads, ...rest } = { ...e, ...patch };
@@ -1304,7 +1307,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // everything that moves in the same operation (aligning moves each unit on its own).
   function moved(list, ids, dx, dy, keep = ids) {
     return list.map((e) => {
-      if (!ids.has(e.id)) return e;
+      // A locked element never moves, however it came to be in the set (e.g. an unlocked group-mate selected):
+      // the lock is enforced here, at the mutation, so it holds for every move path (drag, arrow keys, align,
+      // distribute, a frame carrying its contents) and whatever formed the selection.
+      if (!ids.has(e.id) || isLocked(e)) return e;
       const m = E.moveElement(e, dx, dy);
       if (m.startId && !keep.has(m.startId)) delete m.startId;
       if (m.endId && !keep.has(m.endId)) delete m.endId;
@@ -1313,7 +1319,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   function removeIds(ids) {
-    const gone = expand(ids);
+    // A locked element is never deleted, even if an unlocked group-mate was selected: it is dropped from the set
+    // to delete (and stays selected-highlighted, but not editable).
+    const gone = new Set([...expand(ids)].filter((id) => { const e = byId(id); return e && !isLocked(e); }));
     update(scene.elements.filter((e) => !gone.has(e.id)));
     for (const id of gone) selected.delete(id);
   }
@@ -1343,8 +1351,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function reorder(dir) {
     if (!selected.size) return;
     commit();
-    const sel = selection();
-    const rest = scene.elements.filter((e) => !selected.has(e.id));
+    // A locked element keeps its stacking (reorder is a mutation too): only the unlocked part of the selection
+    // moves in the z-order.
+    const moving = new Set(selection().filter((e) => !isLocked(e)).map((e) => e.id));
+    if (!moving.size) { discard(); return; }
+    const sel = scene.elements.filter((e) => moving.has(e.id));
+    const rest = scene.elements.filter((e) => !moving.has(e.id));
     scene.elements = dir > 0 ? [...rest, ...sel] : [...sel, ...rest];
     changed();
   }
@@ -1989,7 +2001,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
         update(scene.elements.filter((x) => x.id !== action.id));
         discard();
         selected.delete(action.id);
-      } else if (action && action.kind !== 'pan' && action.kind !== 'marquee') {
+        announce();
+      } else if (action?.kind === 'marquee') {
+        // The marquee changed the selection; the pinch ends without a changed()/announce(), so flush the live
+        // region and the elements list now, before the gesture becomes a pinch.
+        announce();
+      } else if (action && action.kind !== 'pan') {
         changed();
       }
       action = { kind: 'pinch', dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...view } };
@@ -2152,12 +2169,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       }
       const to = { x: Math.min(x, x2), y: Math.min(y, y2), w: Math.max(1, Math.abs(x2 - x)), h: Math.max(1, Math.abs(y2 - y)) };
       const orig = new Map(action.orig.map((o) => [o.id, o]));
-      update(scene.elements.map((e) => (orig.has(e.id) ? E.resizeElement(orig.get(e.id), b, to) : e)));
+      update(scene.elements.map((e) => (orig.has(e.id) && !isLocked(e) ? E.resizeElement(orig.get(e.id), b, to) : e))); // locked members keep their size
     } else if (action.kind === 'resize1') {
       // On the grid (and not rotated, where the grid's lines don't run along the edges) the edge lands on it.
       const q = grid && !action.orig.angle ? E.snapPoint(p) : p;
       const next = E.resizeByHandle(action.orig, action.handle, q, { keepRatio: ev.shiftKey });
-      update(scene.elements.map((e) => (e.id === next.id ? next : e)));
+      update(scene.elements.map((e) => (e.id === next.id && !isLocked(e) ? next : e)));
     } else if (action.kind === 'rotate') {
       let delta = Math.atan2(p.y - action.c.y, p.x - action.c.x) - action.a0;
       if (ev.shiftKey || grid) {
@@ -2167,7 +2184,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
         delta = Math.round((base + delta) / step) * step - base;
       }
       const orig = new Map(action.orig.map((o) => [o.id, o]));
-      update(scene.elements.map((e) => (orig.has(e.id) ? E.rotateElement(orig.get(e.id), action.c, delta) : e)));
+      update(scene.elements.map((e) => (orig.has(e.id) && !isLocked(e) ? E.rotateElement(orig.get(e.id), action.c, delta) : e))); // locked members don't rotate
     } else if (action.kind === 'bend') {
       // The curve passes through the pointer; close to the straight line it is straight again.
       const o = action.orig;
@@ -2385,11 +2402,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       if (f.kind === 'ends') Object.assign(c, E.center(f.el));
       const delta = (ev.key === ']' ? 1 : -1) * (Math.PI / 12);
       commit();
-      update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) ? E.rotateElement(e, c, delta) : e)));
+      update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) && !isLocked(e) ? E.rotateElement(e, c, delta) : e)));
       changed();
       return;
     }
-    if (ev.altKey && ev.key.startsWith('Arrow') && primary().length === 1) {
+    if (ev.altKey && ev.key.startsWith('Arrow') && primary().length === 1 && !isLocked(primary()[0])) {
       ev.preventDefault();
       const e = primary()[0];
       const d = ev.shiftKey ? 1 : 10;
