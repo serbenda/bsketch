@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-19
 
 ## Where we are
 - **Mode:** full
@@ -13,6 +13,10 @@ Last updated: 2026-12-07
 - **Working branch:** `development`
 
 ## Current work
+- [P32](phases/P32-accessible-scene-model.md) done on `development` (not pushed): an accessible, navigable scene
+  model for screen readers (an off-screen ARIA listbox of the elements with meaningful names, kept in sync; arrow
+  keys move the selection) and `role="application"` scoped to the drawing surface — the P25-accepted gap
+  (audit 2.1). Additive; engine files (editor.js, i18n.js, sketch.css) go to Snowlog on re-copy (R-004).
 - [P31](phases/P31-release-readiness.md) done on `development` (not pushed): the release-readiness fixes from the
   2026-12-17 audit (usability, accessibility, responsive/mobile, performance) and the additive engine i18n seam.
   The owner reviews and pushes; the engine changes (editor.js, render.js, sketch.css) go to Snowlog next (R-004).
@@ -22,6 +26,10 @@ Last updated: 2026-12-07
   owner tries it on a tablet with a stylus before the release.
 
 ## Recently done
+- [P32](phases/P32-accessible-scene-model.md): a screen-reader-navigable list of the drawing's elements (named
+  from type + text + frame/group), kept in sync with the scene and the selection, with arrow-key navigation that
+  moves the selection; `role="application"` scoped to the drawing surface. Additive engine export `sceneModel`.
+  `npm test` 113, e2e 56.
 - [P31](phases/P31-release-readiness.md): the 2026-12-17 audit's release-readiness fixes — reachable language menu,
   a persistent save-state indicator + memory-fallback banner, PDF-aware export options, recoverable presentation-ink
   Clear + pen cap, a library-delete confirm, disabled undo/redo, toolbar roving tabindex, ≥3:1 control/presentation
@@ -94,9 +102,13 @@ Last updated: 2026-12-07
    `limit` as a conflict (keep the other version apart), see ARCHITECTURE's Snowlog bullet. P31 adds optional seams
    it can use: pass its own `t` (function or string map) to localise the editor, and add `sk-safe-area` if its
    editor is full-viewport.
-3. The larger audit follow-ups deferred in [P31](phases/P31-release-readiness.md) (accessible scene model, patch
-   history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report).
-4. Fixes and small improvements as they come (2.x).
+3. The larger audit follow-ups still deferred (P31's list, now that P32 did the accessible scene model): patch
+   history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report.
+4. [P33](phases/P33-enforce-element-lock.md) (deferred, not approved to implement): enforce the element lock across
+   the editor. P32 added defense-in-depth lock guards, but pre-existing editor-wide gaps remain (binding sync,
+   post-delete leftover selection handles + text/frame edit, group/ungroup rewriting locked members) — centralize
+   effective-lock preservation instead of patching per sink.
+5. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision
 - **Owner:** P30's finding 4, the Pages workflow's `workflow_dispatch` without a `main` guard (`.github/`, owner-only):

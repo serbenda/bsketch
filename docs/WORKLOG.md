@@ -16,6 +16,172 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Keep P32 scoped: honest lock claims, defer editor-wide lock to P33
+- **Phase / issue:** P32 (and new P33)
+- **What:** Docs only, no code change. Softened P32's wording so it no longer claims a complete lock invariant:
+  the WORKLOG and the phase Result now say P32 guarantees only that the accessible list never shows or selects a
+  locked element as editable and that the common edit sinks skip locked elements as defense-in-depth, and state
+  explicitly that P32 introduces no new lock bypass versus before it. Recorded **P33 — enforce the element lock
+  across the editor** (deferred, not implemented) for the three pre-existing editor-wide gaps a later Codex pass
+  found (`syncBindings` moving a locked attached arrow, js/editor.js ~452; post-delete leftover selection exposing
+  endpoint/bend/text/frame edits, ~2188–2207; group/ungroup rewriting locked members, ~1720–1735), recommending a
+  single central effective-lock guard. Added the P33 phase stub, a ROADMAP row and a STATE "next" entry.
+- **Why:** Chasing every editor-wide lock gap inside an accessibility phase is scope creep, and the docs must not
+  overclaim a lock invariant the code does not fully provide; the gaps are real but pre-date P32 and belong in
+  their own phase.
+- **Rejected:** Implementing the three lock fixes in P32 (scope creep — they are editor-wide, not list-specific);
+  leaving the "now holds on both paths" claim (it overstated what P32 delivers).
+- **Files:** docs/WORKLOG.md, docs/phases/P32-accessible-scene-model.md, docs/phases/P33-enforce-element-lock.md,
+  docs/ROADMAP.md, docs/STATE.md
+- **Commits:** this one.
+- **Tested:** docs only; reran the full suites to confirm still green — `npm test` 116, `npm run test:e2e` 60,
+  Semgrep p/default clean, check-records (STATE 122/150), test-check-records, test-guard, test-githooks, portable
+  build (523 KB).
+- **Pending:** owner reviews and pushes the P32 PR; P33 awaits its own approval.
+
+## 2026-12-19 — Enforce the element lock at the mutation boundary; sync a marquee that becomes a pinch
+- **Phase / issue:** P32
+- **What:** (engine) Two more fixes from Codex's confirmation pass.
+  (1) Added defense-in-depth lock guards at the common mutations (`removeIds`, `moved`, `setStyle`, the
+  resize/rotate/`[`/`]`/Alt-arrow paths, `reorder`): a locked element pulled into `selected` through an unlocked
+  group-mate (on the canvas via Ctrl+A/click, or through the list) is skipped by delete/move/resize/rotate/
+  restyle/reorder. The list also never shows a locked element as selected (its `aria-selected` stays false even
+  when the group is highlighted). This reduces the long-standing group-overrides-lock bypass; it does **not** make
+  lock enforcement complete across the editor (see P33 below).
+  (2) When a first pointer's marquee (which changed/cleared the selection) becomes a pinch on the second pointer,
+  the conversion now flushes the live region and the list (`announce()`), instead of leaving them at pre-gesture
+  values.
+- **Why:** The accessible list must never present or edit a locked element, and should not be a new way around the
+  lock; the mutation guards also strictly reduce the editor's existing group-overrides-lock bypass. A screen
+  reader must never be shown a selection the canvas has already changed, even when a gesture turns into a pinch.
+  (Full editor-wide lock enforcement is out of scope for this accessibility phase — tracked as P33.)
+- **Rejected:** Closing the lock in `expand()`/selection instead of at the mutation (would change selection-
+  highlight semantics the canvas relies on, and is easy to miss a path); carrying a dirty flag through pinch end
+  (flushing at the marquee→pinch conversion is simpler and the pinch end changes no selection); chasing every
+  remaining editor-wide lock gap inside P32 (scope creep — deferred to P33).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs, tests/e2e/cdp.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 116 (+1: a locked group-mate is never shown selected); `npm run test:e2e` 60 (+2: a
+  locked member of a selected group is never deleted/moved/restyled via a canvas group-select; a marquee that
+  becomes a pinch still syncs the selection — added a CDP touch helper for the two-finger gesture). Semgrep
+  p/default clean; check-records, test-check-records, test-guard, test-githooks pass; portable build OK (523 KB,
+  12 modules). scene.js untouched (contracts intact).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004).
+
+## 2026-12-19 — Harden the accessible scene model (adversarial-pass fixes)
+- **Phase / issue:** P32
+- **What:** (engine) Fixed the four bugs and the i18n gap the Codex adversarial pass found in P32.
+  (1) The list's rebuild signature was id-only, so a change that kept the ids and reading order (text edit, frame
+  rename/membership, grouping, locking, undo/redo, `setScene` with the same ids) left the list stale; the
+  signature now covers every field an option shows — id, composed name (type, text, bound text, frame, group) and
+  locked state — in order. (2) Reaching an element through the list no longer lets a locked element become the
+  editable selection (so a following Delete/move/restyle can't touch it); locked options stay inspectable, marked
+  `aria-disabled` and named "…, locked". (3) Every selection-clearing path now keeps the live region and the list
+  in step — `setTool` announces when it drops the selection, and a marquee (or a blank click) syncs on pointer-up.
+  (4) `sceneModel` normalises an array `selected` to a Set once, so a 20,000-element scene is O(n), not O(n²).
+  (5) Added the `{type}: {text}` seam key to ES/PT/DE/IT and a new `locked` key to all eight languages; confirmed
+  every P32 seam string is present in the seven non-English dicts.
+- **Why:** So a screen-reader user never reads obsolete structure, can't use the list to defeat the element lock,
+  never sees a selection the canvas has dropped, and the model stays fast on the largest supported drawing.
+- **Rejected:** Patching the option DOM incrementally (a content signature with a full rebuild on change is
+  simpler and the rendered part is capped); hiding locked elements from the list (they should be inspectable, just
+  not editable from it); syncing the marquee on every drag frame (noisy for the live region; pointer-up is enough).
+- **Files:** js/editor.js, js/i18n.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs, docs/phases/P32-accessible-scene-model.md
+- **Commits:** this one.
+- **Tested:** `npm test` 115 (2 new: locked naming; a 20k-element selection stays O(n) for an array and a Set and
+  agrees); `npm run test:e2e` 58 (2 new: the list syncs on group/lock/undo and a locked item is read-only in it;
+  the list selection clears on tool change, blank click and marquee). Semgrep p/default clean; check-records,
+  test-check-records, test-guard, test-githooks pass; portable build OK (522 KB, 12 modules). scene.js untouched
+  (contracts intact).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004), including the new `locked`
+  string and the completed `{type}: {text}` translations.
+
+## 2026-12-19 — Close P32
+- **Phase / issue:** P32
+- **What:** Closed P32: its Result and acceptance criteria filled in and Status set to ✅; STATE's Current work,
+  Recently done and Next updated (the accessible scene model dropped from the deferred follow-ups); a P32 row
+  added to ROADMAP; the CHANGELOG's Unreleased given P32's user-visible Added line; and THREAT_MODEL's review line
+  dated 2026-12-19 to note no new entry point (the list renders already-validated scene text and UI strings with
+  `textContent`).
+- **Why:** The accessibility work is done and fully verified, so the project's written memory records the state
+  before the owner reviews and pushes it.
+- **Rejected:** A CHANGELOG entry per commit (the format wants one grouped set per phase, written from the
+  Result); a new THREAT_MODEL row (no new entry point, so the existing injection row's note is enough).
+- **Files:** docs/phases/P32-accessible-scene-model.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md,
+  docs/THREAT_MODEL.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE within 150 lines). Full suites this round: `npm test` 113,
+  `npm run test:e2e` 56, Semgrep p/default clean, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`
+  pass, portable build OK (520 KB, 12 modules); scene.js contracts unchanged.
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004).
+
+## 2026-12-19 — An accessible, navigable scene model for screen readers
+- **Phase / issue:** P32
+- **What:** (engine) Added `sceneModel(elements, { t, selected, limit })`, a pure export that turns the scene into
+  an ordered model for assistive tech — one entry per element in reading order (bound texts folded into their
+  shape), each named by its type, its text and its frame/group membership, with the selection reflected and the
+  rendered part capped (an overflow entry points to search). The editor renders it to a visually hidden ARIA
+  `listbox` (`.sk-scene-list`) kept in sync on every structural change (add/move/edit/delete, undo/redo,
+  `setScene`) and, for selection, through `announce()`. The options are keyboard-reachable (roving tabindex;
+  Up/Down/Home/End move through them and move the editor's selection to the one reached — selection follows
+  focus — revealing it on the canvas; Enter goes to it, Escape returns to the drawing); the list owns these keys
+  and stops them propagating, so the canvas keyboard is untouched. New UI strings go through the `t` seam
+  (English by default, inserted as text) with translations for the eight languages. Added unit tests for the
+  model (names, order, selection, sync after a mutation, cap, i18n) and an e2e that asserts the real AX tree
+  exposes the list and that the keyboard navigates it and moves the selection.
+- **Why:** So a screen-reader user can inspect and navigate the drawing — a readable, ordered list of its
+  elements — instead of only hearing "Selected: rectangle", closing the P25-accepted accessibility gap while the
+  engine stays copy-clean for Snowlog (every change additive).
+- **Rejected:** A tree widget (a flat reading-order list is enough to inspect and simpler to keep in sync);
+  rebuilding the DOM list on every geometry edit or animation frame (it is rebuilt only when the element set
+  changes and the rendered part is capped, to stay within the performance budget); naming options with
+  `aria-label` (plain text content keeps user text out of the i18n completeness scan and still names each option).
+- **Files:** js/editor.js, js/i18n.js, css/sketch.css, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 113 pass (6 new scene-model unit tests); `npm run test:e2e` 56 pass in Chrome (1 new:
+  the AX tree exposes the list with named options, the arrow keys move the selection, and deleting an element
+  removes its option). `scene.js` serialize/parse `over_limits` and `mergeScenes` `conflict`/`limit` contracts
+  unchanged (scene.js not touched).
+- **Pending:** close the phase; Snowlog re-copies the engine files and (optionally) passes its own `t` for the new
+  strings; a real screen-reader pass is the owner's (P19/P25).
+
+## 2026-12-19 — Scope role=application to the drawing surface
+- **Phase / issue:** P32
+- **What:** (engine) The editor root (`.sk-editor`) is now a labelled `role="group"` and no longer a tab stop;
+  the drawing surface (`.sk-stage`) carries `role="application"`, is the focusable element (`tabindex="0"`) and
+  holds the `aria-describedby` instructions. The `<canvas>` is marked `aria-hidden` (its pixels mean nothing to
+  assistive tech; the elements list — added next — is the textual representation). The editor's keydown, copy and
+  paste listeners stay on the root and catch events bubbling from the stage; the two `ev.target === root` checks
+  now also accept the stage, and the internal `root.focus()` calls and the public `focus()` focus the stage.
+  Added a `.sk-stage:focus-visible` ring. The e2e walkthroughs focus `.sk-stage` and read its `aria-describedby`.
+- **Why:** So only the real drawing surface passes keystrokes straight to the canvas, and the toolbar, panels and
+  the coming elements list are reachable as ordinary, navigable widgets and lists instead of being trapped inside
+  one big application region.
+- **Rejected:** Leaving the whole editor as an application (the list and toolbar would not be browsable);
+  demoting the root while keeping focus on it (a focused group risks a screen reader intercepting the drawing
+  arrow keys in browse mode).
+- **Files:** js/editor.js, css/sketch.css, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 107 pass; `npm run test:e2e` 55 pass in Chrome (the keyboard, clipboard, describedby and
+  presentation walkthroughs all green with the surface as the focusable application).
+- **Pending:** the accessible elements list itself (the listbox model, navigation and selection sync).
+
+## 2026-12-19 — Plan P32 (accessible scene model)
+- **Phase / issue:** P32
+- **What:** Added `docs/phases/P32-accessible-scene-model.md`: the plan to expose an off-screen, navigable
+  semantic model of the drawing to screen readers (an ARIA listbox of the elements with meaningful names kept in
+  sync with scene and selection), scope `role="application"` to the drawing surface, and route every new string
+  through the engine i18n `t` seam — all additive so Snowlog's copy is unaffected. In / Out / What NOT to do and
+  acceptance criteria written; owner approval of 2026-12-19 recorded.
+- **Why:** This is the P25-accepted accessibility gap (audit finding 2.1), chosen first among the deferred
+  follow-ups for its value, and the plan must be approved and on record before any engine code is touched.
+- **Rejected:** Changing the existing help paragraph to describe the list (would force re-translating a long
+  string in eight languages); a tree widget (a flat reading-order list is simpler and enough for inspection).
+- **Files:** docs/phases/P32-accessible-scene-model.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE within 150 lines); docs-only change, so no engine tests run yet.
+- **Pending:** implement the role scoping, then the scene model + navigation + i18n + tests; then close the phase.
+
 ## 2026-12-17 — Close P31
 - **Phase / issue:** P31
 - **What:** Closed P31: its Result and acceptance criteria filled in, STATE's Current/Recently done/Next updated,
@@ -221,6 +387,31 @@
 - **Tested:** `node --test` the new e2e "every language in the menu is reachable" at phone/tablet/desktop widths,
   pass; live check pending at close.
 - **Pending:** the rest of P31.
+
+## 2026-12-17 — P31: retry the transient "Not attached to an active page" on e2e navigation commands
+- **Phase / issue:** P31 (PR #60 CI, recurred after the reload-only fix)
+- **What:** The crash-recovery e2e flake came back after de-flaking its reload, so the failing CDP command was a
+  navigation, not the reload. `Page.navigate` / `Page.reload` can briefly return "Not attached to an active page"
+  when they land while the renderer is swapping its page — e.g. navigating to or from the non-HTML `icon.svg`
+  document the test visits, or right after another navigation committed. Added a bounded retry (`navCmd`, ~2 s) of
+  exactly that transient error to the harness's `goto`/`reload` in `tests/e2e/cdp.mjs`. A real detach or renderer
+  crash never recovers, so the command still fails and the test still reports it — the retry only rides out the
+  swap window, it does not mask crashes.
+- **Why:** P31's cache-first service worker serves navigations instantly from the installed generation, so the
+  test's navigations (site → icon.svg → site, then reload) commit much faster and land closer together, widening
+  the chance that a navigation command hits the brief page-swap window — a CI-contention-only race. The app's
+  crash-recovery behaviour and the SW generation invariants are unchanged.
+- **Rejected:** Making `page.eval` retry too (Runtime.evaluate returns a different error class, and retrying could
+  mask real page exceptions; the failing command is a Page-domain navigation); avoiding the SVG page (the retry is
+  general and keeps the test's intent — simulating a crash by setting the mark from another same-origin page);
+  bumping a timeout (the command is rejected, not slow).
+- **Files:** tests/e2e/cdp.mjs
+- **Commits:** this one (with the earlier reload-determinism commit 221ad41, which stays as a genuine improvement).
+- **Tested:** `node /tmp scratch repro` (site→icon.svg→site→reload ×40, under 4× CPU load) 0 failures; the
+  crash-recovery, offline and portable e2e tests pass; full `npm run test:e2e` 55 (under load too); `npm test` 107;
+  Semgrep clean; records/guard/hooks and the portable build pass. (Still could not reproduce the raw flake locally
+  — consistent with a CI-contention-only navigation race; the retry removes it rather than masking it.)
+- **Pending:** owner re-runs PR #60 CI; the deferred per-editor picture reference-counting follow-up still stands.
 
 ## 2026-12-17 — P31: de-flake the crash-recovery e2e test (CI-only "Not attached to an active page")
 - **Phase / issue:** P31 (PR #60 CI failure, run 50074945926)
