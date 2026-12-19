@@ -356,6 +356,14 @@
   white-space: nowrap;
 }
 
+/* The accessible elements list is screen-reader-only (it shares .sk-sr); this just resets list styling so it
+   carries no stray markers if a host ever makes it visible. */
+.sk-scene-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .sk-editor [hidden] {
   display: none !important;
 }

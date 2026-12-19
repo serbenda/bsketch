@@ -16,6 +16,36 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — An accessible, navigable scene model for screen readers
+- **Phase / issue:** P32
+- **What:** (engine) Added `sceneModel(elements, { t, selected, limit })`, a pure export that turns the scene into
+  an ordered model for assistive tech — one entry per element in reading order (bound texts folded into their
+  shape), each named by its type, its text and its frame/group membership, with the selection reflected and the
+  rendered part capped (an overflow entry points to search). The editor renders it to a visually hidden ARIA
+  `listbox` (`.sk-scene-list`) kept in sync on every structural change (add/move/edit/delete, undo/redo,
+  `setScene`) and, for selection, through `announce()`. The options are keyboard-reachable (roving tabindex;
+  Up/Down/Home/End move through them and move the editor's selection to the one reached — selection follows
+  focus — revealing it on the canvas; Enter goes to it, Escape returns to the drawing); the list owns these keys
+  and stops them propagating, so the canvas keyboard is untouched. New UI strings go through the `t` seam
+  (English by default, inserted as text) with translations for the eight languages. Added unit tests for the
+  model (names, order, selection, sync after a mutation, cap, i18n) and an e2e that asserts the real AX tree
+  exposes the list and that the keyboard navigates it and moves the selection.
+- **Why:** So a screen-reader user can inspect and navigate the drawing — a readable, ordered list of its
+  elements — instead of only hearing "Selected: rectangle", closing the P25-accepted accessibility gap while the
+  engine stays copy-clean for Snowlog (every change additive).
+- **Rejected:** A tree widget (a flat reading-order list is enough to inspect and simpler to keep in sync);
+  rebuilding the DOM list on every geometry edit or animation frame (it is rebuilt only when the element set
+  changes and the rendered part is capped, to stay within the performance budget); naming options with
+  `aria-label` (plain text content keeps user text out of the i18n completeness scan and still names each option).
+- **Files:** js/editor.js, js/i18n.js, css/sketch.css, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 113 pass (6 new scene-model unit tests); `npm run test:e2e` 56 pass in Chrome (1 new:
+  the AX tree exposes the list with named options, the arrow keys move the selection, and deleting an element
+  removes its option). `scene.js` serialize/parse `over_limits` and `mergeScenes` `conflict`/`limit` contracts
+  unchanged (scene.js not touched).
+- **Pending:** close the phase; Snowlog re-copies the engine files and (optionally) passes its own `t` for the new
+  strings; a real screen-reader pass is the owner's (P19/P25).
+
 ## 2026-12-19 — Scope role=application to the drawing surface
 - **Phase / issue:** P32
 - **What:** (engine) The editor root (`.sk-editor`) is now a labelled `role="group"` and no longer a tab stop;

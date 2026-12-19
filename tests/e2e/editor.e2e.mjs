@@ -2227,3 +2227,60 @@ test('every language in the menu is reachable at phone, tablet and desktop width
     }
   }
 });
+
+test('the accessible elements list: the AX tree exposes the drawing, and the keyboard navigates it and moves selection', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    // A rectangle with text, and an ellipse, made with the keyboard.
+    await page.press('r');
+    await page.press('Enter');          // a rectangle in the centre
+    await page.press('Enter');          // write inside it
+    await page.waitFor('!document.querySelector(".sk-textbox").hidden');
+    await page.type('Hello');
+    await page.press('Escape');
+    await page.press('Escape');         // nothing selected
+    await page.press('o');
+    await page.press('Enter');          // an ellipse
+    await page.press('Escape');
+
+    // role="application" is scoped to the drawing surface; the editor root is a navigable group.
+    assert.equal(await page.eval('document.querySelector(".sk-stage").getAttribute("role")'), 'application');
+    assert.equal(await page.eval('document.querySelector(".sk-editor").getAttribute("role")'), 'group');
+    assert.equal(await page.eval('document.querySelector(".sk-canvas").getAttribute("aria-hidden")'), 'true');
+    assert.equal(await page.eval('document.querySelector(".sk-scene-list").getAttribute("role")'), 'listbox');
+
+    // The real accessibility tree exposes the list with its options named by type and text.
+    await page.send('Accessibility.enable');
+    const { nodes } = await page.send('Accessibility.getFullAXTree');
+    const live = nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '' }));
+    const listbox = live.find((n) => n.role === 'listbox' && /Drawing elements/.test(n.name));
+    assert.ok(listbox, `a listbox named "Drawing elements" is in the AX tree (roles seen: ${[...new Set(live.map((n) => n.role))].join(', ')})`);
+    const optionNames = live.filter((n) => n.role === 'option').map((n) => n.name);
+    assert.ok(optionNames.some((n) => /Hello/.test(n)), `an option carries the rectangle's text (options: ${optionNames.join(' | ')})`);
+    assert.ok(optionNames.some((n) => /ellipse/i.test(n)), `an option names the ellipse (options: ${optionNames.join(' | ')})`);
+    // The application surface has an accessible description (the keyboard help).
+    assert.match(await page.eval('document.getElementById(document.querySelector(".sk-stage").getAttribute("aria-describedby")).textContent'), /Tab/);
+
+    // Keyboard: clicking an option selects its element; the arrow keys move through the list and move the
+    // selection with them, without touching the canvas.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.match(await page.eval('document.querySelector(".sk-sr[aria-live]").textContent'), /Selected:/, 'reaching an option selects it');
+    assert.equal(await page.eval('document.querySelectorAll(".sk-scene-list [role=option]")[0].getAttribute("aria-selected")'), 'true');
+    await page.eval('document.querySelectorAll(".sk-scene-list [role=option]")[0].focus()');
+    await page.press('ArrowDown');
+    const selectedIndex = await page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].findIndex((li) => li.getAttribute("aria-selected") === "true")');
+    assert.equal(selectedIndex, 1, 'the arrow key moved the selection to the next element in the list');
+    // The list stays in sync: delete the selected element and it leaves the list.
+    const before = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('Delete');
+    const after = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    assert.equal(after, before - 1, 'deleting an element removes its option');
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

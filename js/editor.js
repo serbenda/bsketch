@@ -181,6 +181,60 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
 // way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
 const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
 
+// The plain-language name of each element type (translated through `t`). Shared by the live-region announce and by
+// the accessible elements list below.
+const NAMES = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', draw: 'drawing', text: 'text', image: 'image', frame: 'frame' };
+// Above this many elements the list keeps the scene's own order instead of sorting into reading order on every
+// change: a hostile 20,000-element file never pays an O(n log n) sort per keystroke.
+const READING_SORT_MAX = 4000;
+// Membership is skipped past this many frames, so a pathological file (thousands of frames) can't make naming the
+// list quadratic.
+const FRAME_SCAN_MAX = 200;
+
+// The drawing's elements as a readable, ordered model for assistive tech. One entry per element in reading order
+// (top to bottom, then left to right); the texts bound inside shapes are folded into their shape's name, not
+// listed on their own. Each entry's `name` (through `t`, English by default) is the element's type, its text, and
+// its frame or group membership; `selected` says whether it is in the given selection (a Set or an array of ids).
+// `limit` caps how many entries get a composed name (the editor renders a bounded list); `total` is the full
+// count. Pure and DOM-free, so it is unit-tested directly and the editor renders it to an off-screen listbox.
+// Additive: a new export, so Snowlog inherits it on re-copy with no change to any existing caller.
+export function sceneModel(elements, { t = null, selected = null, limit = Infinity } = {}) {
+  const tr = typeof t === 'function' ? t : (t && typeof t === 'object' ? (s) => (Object.hasOwn(t, s) ? t[s] : s) : (s) => s);
+  const has = selected instanceof Set ? (id) => selected.has(id) : Array.isArray(selected) ? (id) => selected.includes(id) : () => false;
+  const items = elements.filter((e) => !E.isBoundText(e));
+  const ordered = items.length <= READING_SORT_MAX
+    ? items.slice().sort((a, b) => (Math.abs(E.aabb(a).y - E.aabb(b).y) > 10 ? E.aabb(a).y - E.aabb(b).y : E.aabb(a).x - E.aabb(b).x))
+    : items;
+  const total = ordered.length;
+  const boundText = new Map();
+  for (const e of elements) if (E.isBoundText(e) && e.text) boundText.set(e.containerId, e.text);
+  const frames = elements.filter((e) => e.type === 'frame');
+  const scanFrames = frames.length <= FRAME_SCAN_MAX;
+  const groupSize = new Map();
+  for (const e of elements) if (e.group) groupSize.set(e.group, (groupSize.get(e.group) || 0) + 1);
+  const textOf = (e) => (e.type === 'text' ? e.text : e.type === 'frame' ? e.name : boundText.get(e.id)) || '';
+  const frameOf = (e) => {
+    if (!scanFrames || e.type === 'frame') return null;
+    const f = frames.find((g) => g.id !== e.id && E.inFrame([e], g).length);
+    return f ? (f.name || '') : null;
+  };
+  const shown = limit < total ? ordered.slice(0, limit) : ordered;
+  const entries = shown.map((e) => {
+    const type = tr(NAMES[e.type] || e.type);
+    const text = textOf(e);
+    let name = text ? tr('{type}: {text}').replace('{type}', type).replace('{text}', text) : type;
+    const frameName = frameOf(e);
+    if (frameName) name += `, ${tr('in frame {name}').replace('{name}', frameName)}`;
+    else if (e.group && (groupSize.get(e.group) || 0) > 1) name += `, ${tr('grouped')}`;
+    return { id: e.id, type: e.type, name, selected: has(e.id) };
+  });
+  return { items: entries, total };
+}
+
+// How many elements the off-screen list shows at once (then an overflow note points to search): a huge drawing
+// never puts tens of thousands of focusable nodes in the accessibility tree.
+const LIST_CAP = 1000;
+
 // t: translates the interface's English text. An embedder (the sketch site, Snowlog) may pass either a function
 // `(english) => translated` or a plain string map `{ english: translated, … }`; a map falls back to the English
 // text for any string it doesn't list. Omitted, the UI stays in English as written (no behaviour change).
@@ -221,6 +275,13 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const canvas = ui('canvas', { class: 'sk-canvas', 'aria-hidden': 'true' });
   const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true, maxlength: String(E.MAX_TEXT) });
   const status = ui('div', { class: 'sk-sr', 'aria-live': 'polite' });
+  // The accessible elements list: a visually hidden listbox a screen-reader user can walk through to inspect and
+  // navigate the drawing (the canvas pixels carry no structure). Its options are built from sceneModel() and kept
+  // in sync; its own instructions live in listHelp.
+  const listHelpId = `sk-listhelp-${Math.random().toString(36).slice(2, 8)}`;
+  const listHelp = ui('p', { class: 'sk-sr', id: listHelpId },
+    'A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.');
+  const sceneList = ui('ul', { class: 'sk-scene-list sk-sr', role: 'listbox', 'aria-label': 'Drawing elements', 'aria-describedby': listHelpId });
   const toolButtons = new Map();
   const imageInput = ui('input', { type: 'file', accept: IMAGE_ACCEPT, hidden: true, 'aria-label': 'Insert an image' });
   const libraryButton = library ? ui('button', { class: 'sk-btn', type: 'button', title: `${tr('Library')} (Shift+L)`, 'aria-label': 'Library', 'aria-pressed': 'false', onclick: () => toggleLibrary() }, icon('library')) : null;
@@ -368,8 +429,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // The drawing surface: the focusable application. Keystrokes here go to the canvas (the root's keydown
   // listener handles them; events bubble up from the stage). Its description is the help text above.
   const stage = ui('div', { class: 'sk-stage', role: 'application', tabindex: '0', 'aria-label': 'Drawing canvas', 'aria-describedby': readOnly ? null : helpId }, canvas, textBox);
-  if (readOnly) root.append(stage);
-  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
+  if (readOnly) root.append(stage, sceneList, status, listHelp);
+  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, sceneList, status, help, listHelp, imageInput);
   container.append(root);
   const ctx = canvas.getContext('2d');
 
@@ -400,11 +461,88 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     selected = expand(ids);
     announce();
   }
-  const NAMES = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', draw: 'drawing', text: 'text', image: 'image', frame: 'frame' };
   function announce() {
     const p = primary();
     status.textContent = !p.length ? '' : p.length === 1 ? `${tr('Selected:')} ${tr(NAMES[p[0].type])}` : tr('Selected: {n} elements').replace('{n}', p.length);
+    updateSceneSelection();
   }
+
+  // --- Accessible elements list ---
+  // The off-screen listbox mirrors the scene for assistive tech: an option per element, in reading order, with a
+  // meaningful name, selection reflected, and keyboard navigation that moves the editor's selection to the element
+  // reached (selection follows focus). It is rebuilt only when the set of elements changes (not on a pure move or
+  // every animation frame), and the rendered part is capped, so it stays within the performance budget.
+  let listSig = ''; // the ids currently rendered: skip rebuilding the DOM when they are unchanged
+  let activeListId = null; // the option that holds the single tab stop (roving tabindex)
+  function buildSceneList() {
+    const model = sceneModel(scene.elements, { t, selected, limit: LIST_CAP });
+    const sig = `${model.total}|${model.items.map((it) => it.id).join(',')}`;
+    if (sig !== listSig) {
+      listSig = sig;
+      const opts = model.items.map((it) => {
+        const li = el('li', { class: 'sk-scene-item', role: 'option', 'data-id': it.id, 'aria-selected': String(it.selected), tabindex: '-1' }, it.name);
+        li.addEventListener('click', () => focusListItem(li));
+        return li;
+      });
+      if (model.total > model.items.length) {
+        const more = el('li', { class: 'sk-scene-more', role: 'option', tabindex: '-1' }, tr('{n} more elements; open the search to find one').replace('{n}', model.total - model.items.length));
+        more.dataset.more = '1';
+        if (!readOnly) more.addEventListener('click', () => openSearch());
+        opts.push(more);
+      }
+      sceneList.replaceChildren(...opts);
+      setListTabStop();
+    }
+    updateSceneSelection();
+  }
+  // Keep exactly one option as the tab stop (the first selected one, else the first option).
+  function setListTabStop() {
+    const kids = [...sceneList.children];
+    let active = kids.find((li) => li.dataset.id && li.dataset.id === activeListId)
+      || kids.find((li) => li.getAttribute('aria-selected') === 'true')
+      || kids[0];
+    activeListId = active?.dataset.id ?? null;
+    for (const li of kids) li.tabIndex = li === active ? 0 : -1;
+  }
+  function updateSceneSelection() {
+    for (const li of sceneList.children) if (li.dataset.id) li.setAttribute('aria-selected', String(selected.has(li.dataset.id)));
+  }
+  // Moving to an option selects its element on the canvas and reveals it (selection follows focus).
+  function focusListItem(li) {
+    if (!li) return;
+    activeListId = li.dataset.id ?? null;
+    for (const k of sceneList.children) k.tabIndex = k === li ? 0 : -1;
+    li.focus();
+    const id = li.dataset.id;
+    if (!id || li.dataset.more || !byId(id)) return;
+    setTool('select');
+    select([id]);
+    revealSelection();
+    syncPanel();
+    redraw();
+  }
+  function activateListItem(li) {
+    if (!li) return;
+    if (li.dataset.more) { if (!readOnly) openSearch(); return; }
+    focusListItem(li);
+    stage.focus(); // go to the element on the canvas to work with it
+  }
+  sceneList.addEventListener('keydown', (ev) => {
+    const kids = [...sceneList.children];
+    if (!kids.length) return;
+    let i = kids.indexOf(document.activeElement);
+    if (i < 0) i = Math.max(0, kids.findIndex((li) => li.tabIndex === 0));
+    const k = ev.key;
+    if (k === 'ArrowDown' || k === 'ArrowRight') focusListItem(kids[Math.min(kids.length - 1, i + 1)]);
+    else if (k === 'ArrowUp' || k === 'ArrowLeft') focusListItem(kids[Math.max(0, i - 1)]);
+    else if (k === 'Home') focusListItem(kids[0]);
+    else if (k === 'End') focusListItem(kids[kids.length - 1]);
+    else if (k === 'Enter' || k === ' ') activateListItem(kids[i]);
+    else if (k === 'Escape') stage.focus();
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation(); // the list owns these keys; the canvas keyboard handler must not also act
+  });
 
   // The selection's frame: one element (with its rotation), the ends of a line, or a box.
   function frame() {
@@ -632,6 +770,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       tooBig();
       redraw();
       syncPanel();
+      buildSceneList();
       return;
     }
     if (pending) {
@@ -643,6 +782,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     keepUsedFiles();
     redraw();
     syncPanel();
+    buildSceneList();
     onChange(getScene());
   }
   // Whether the drawing is as it was when the step opened, without writing it all out again: elements that are the
@@ -2325,6 +2465,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (fit) requestAnimationFrame(() => zoomToFit());
     redraw();
     syncPanel();
+    buildSceneList();
   }
 
   // Canvas background, as an undoable step. Only colours the file format accepts.
@@ -2349,6 +2490,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   setTool(readOnly ? 'hand' : 'select');
+  buildSceneList();
   requestAnimationFrame(() => zoomToFit());
   return {
     // A copy of the selected elements (with the texts inside selected shapes), or [] if nothing is selected.
