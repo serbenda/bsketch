@@ -200,3 +200,64 @@ test('enforce lock: a brand-new unlocked element is kept even alongside a restor
   assert.equal(out.find((e) => e.id === 'a').x, 0, 'the locked one is restored');
   assert.ok(out.some((e) => e.id === 'new'), 'the new element is added');
 });
+
+// Counterexamples from the adversarial pass: binding sync must run on the FINAL membership (not the untrusted
+// proposal), and a locked element's z-order must be anchored.
+
+test('enforce lock: an unlocked arrow bound to a locked container follows the FROZEN container, not its proposed move', () => {
+  const C = { ...E.createElement('rectangle', 200, 0), id: 'C', w: 100, h: 100, locked: true };
+  const A = { ...E.createElement('arrow', -100, 0), id: 'A', points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], endId: 'C' };
+  const base = E.syncBindings([C, A]);
+  // The arrow is dragged far away (x≈600) but keeps its binding; the container is locked and unchanged.
+  const movedA = { ...base.find((e) => e.id === 'A'), x: 600, y: 300 };
+  const out = enforceLock(base, [base.find((e) => e.id === 'C'), movedA]);
+  const a = out.find((e) => e.id === 'A');
+  assert.equal(out.find((e) => e.id === 'C').x, 200, 'the locked container did not move');
+  assert.equal(a.endId, 'C', 'the binding is kept');
+  const endX = a.x + a.points[a.points.length - 1].x;
+  assert.ok(endX > 250 && endX < 420, `the bound endpoint snaps to the frozen container (~x300), not the proposed x=600: ${endX}`);
+});
+
+test('enforce lock: deleting a locked container re-inserts it and keeps its bound text and locked connector attached', () => {
+  const C = { ...E.createElement('rectangle', 0, 0), id: 'C', w: 200, h: 120, locked: true };
+  const T = { id: 'T', type: 'text', containerId: 'C', x: 10, y: 10, fontSize: 20, text: 'Hi' };
+  const K = { ...E.createElement('arrow', 400, 60), id: 'K', points: [{ x: 0, y: 0 }, { x: -200, y: 0 }], endId: 'C', locked: true };
+  const base = E.syncBindings([C, T, K]);
+  const out = enforceLock(base, base.filter((e) => e.id !== 'C')); // the proposal drops the locked container
+  assert.ok(out.find((e) => e.id === 'C'), 'the locked container is re-inserted (never deleted)');
+  assert.equal(out.find((e) => e.id === 'T').containerId, 'C', 'the bound text is not orphaned');
+  assert.equal(out.find((e) => e.id === 'K').endId, 'C', 'the locked connector keeps its binding');
+});
+
+test('enforce lock: a locked element keeps its z-order when an unlocked element is sent behind it', () => {
+  const L = rect('L', 0, 0, { locked: true });
+  const U = rect('U', 0, 100);
+  const out = enforceLock([L, U], [U, L]); // "send U to back" would flip L without the anchor
+  assert.deepEqual(out.map((e) => e.id), ['L', 'U'], 'the locked element keeps its stacking');
+  assert.equal(out.find((e) => e.id === 'L'), L, 'and its previous object');
+});
+
+test('enforce lock: unlocked elements reorder around a locked anchor that keeps its index', () => {
+  const A = rect('A', 0, 0);
+  const L = rect('L', 0, 100, { locked: true });
+  const B = rect('B', 0, 200);
+  // Bring A to the front: the reorder sink keeps the locked L in `rest` → proposed [L, B, A].
+  const out = enforceLock([A, L, B], [L, B, A]);
+  assert.deepEqual(out.map((e) => e.id), ['B', 'L', 'A'], 'L stays at its index; A and B reorder around it');
+  assert.equal(out.find((e) => e.id === 'L'), L);
+});
+
+test('enforce lock: deletion safety keeps the legitimate unlocked reorder and a new element at its slot', () => {
+  const L = rect('L', 0, 0, { locked: true });
+  const B = rect('B', 0, 100);
+  const C = rect('C', 0, 200);
+  const N = rect('N', 0, 300);
+  // The proposal drops the locked L, reorders C before B, and adds N.
+  const out = enforceLock([L, B, C], [C, B, N]);
+  assert.deepEqual(out.map((e) => e.id), ['L', 'C', 'B', 'N'], 'L re-inserted at its anchor; C-before-B reorder and the new N kept at their proposed slots');
+});
+
+test('enforce lock: a wholly-unlocked reorder is unchanged', () => {
+  const out = enforceLock([rect('a', 0, 0), rect('b', 0, 100), rect('c', 0, 200)], [rect('c', 0, 200), rect('a', 0, 0), rect('b', 0, 100)]);
+  assert.deepEqual(out.map((e) => e.id), ['c', 'a', 'b'], 'no locked element → the proposed order stands');
+});

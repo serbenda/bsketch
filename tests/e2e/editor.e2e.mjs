@@ -2561,10 +2561,11 @@ test('ungroup and reorder spare a locked member pulled in through an unlocked gr
     await page.eval('document.querySelector(".sk-stage").focus()');
     await page.press('a', { ctrl: true });
 
-    // Send to back moves only the unlocked member; the locked line keeps its stacking and its object.
+    // Send to back: the locked line is at the bottom (index 0), so the unlocked member cannot be pushed behind it
+    // — the locked element's z-order is an anchor and does not flip. The order and the locked object are kept.
     await page.click('[aria-label="Send to back"]');
     let s = await scene(page);
-    assert.deepEqual(s.elements.map((e) => e.id), ['u', 'L'], 'only the unlocked member was restacked; the locked one kept its place');
+    assert.deepEqual(s.elements.map((e) => e.id), ['L', 'u'], 'the unlocked member cannot cross the locked one; the locked stacking is unchanged');
     const Lafter = s.elements.find((e) => e.id === 'L');
     assert.deepEqual(Lafter.points, [{ x: 0, y: 0 }, { x: 200, y: 0 }], 'the locked line is unchanged by reorder');
 

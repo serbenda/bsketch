@@ -16,6 +16,43 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Fix enforceLock: sync on the final membership, anchor locked z-order (adversarial pass)
+- **Phase / issue:** P33
+- **What:** (engine) Two bugs the Codex adversarial pass found in `enforceLock` itself, both fixed with their
+  counterexample tests. (1) [was HIGH] It ran `syncBindings` on the untrusted proposal BEFORE restoring locked
+  objects, so mutations leaked past the lock: a locked container with an unlocked bound arrow could end up with
+  the container frozen but the arrow left near its proposed position while keeping the binding, and deleting a
+  locked container stripped its bound text's `containerId` / a locked connector's `endId` via the proposal and
+  then re-inserted the container without repairing them (orphaned text, lost bindings). Reordered the guard: it
+  now (a) builds the canonical membership first — restore every protected element to its prev object and re-insert
+  any dropped locked element — then (b) runs `syncBindings` against that FINAL membership, then (c) re-freezes the
+  locked anchors and validates every binding reference (`containerId`/`startId`/`endId`) against the final set,
+  dropping only dangling ones. (2) [was MED] It didn't freeze locked z-order: array position IS z-order, and the
+  old code placed restored objects in the proposal's sequence (so sending an unlocked element behind a locked one
+  flipped the locked one) and its deletion branch discarded legitimate unlocked reorders and appended new elements
+  at the end. Now each locked element is a z-order ANCHOR (kept at its prev index) and the proposed unlocked/new
+  elements are woven around the anchors in their proposed relative order. Lock state is read from `prev`, so
+  lock/unlock toggles still pass through. Kept O(n) (maps + a single weave, no nested scans).
+- **Why:** The engine is copied into an end-to-end encrypted notes app; a lock that silently lets geometry,
+  bindings or stacking change — or orphans a bound text — is a correctness and trust defect, and the HIGH case
+  meant the proposal's untrusted geometry could reach the committed scene past the lock.
+- **Rejected:** Patching the symptoms (re-snapping the arrow, re-attaching the text) after the wrong-order sync —
+  the order itself was the bug; syncing on the final membership fixes all three at once. Forbidding an unlocked
+  element from ever changing index (over-blocking — unlocked elements must still reorder among themselves; only
+  the locked anchors' indices are fixed).
+- **Files:** js/editor.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs
+- **Commits:** this one (updates the P33 feature; the reorder e2e assertion was corrected to the new, correct
+  semantics — an unlocked element can no longer be sent behind a locked one).
+- **Tested:** `npm test` 131 (+6: unlocked arrow follows the frozen locked container not its proposed move; a
+  deleted locked container is re-inserted with its bound text and locked connector still attached; a locked
+  element keeps its z-order when an unlocked one is sent behind it; unlocked reorder around a locked anchor; the
+  deletion safety net keeps the unlocked reorder and a new element at its slot; a wholly-unlocked reorder is
+  unchanged). `npm run test:e2e` 64 in Chrome (the ungroup/reorder test now asserts the locked anchor is not
+  crossed). Semgrep p/default clean; portable build OK (530 KB, 12 modules); check-records, test-check-records,
+  test-guard, test-githooks pass. `scene.js` contracts untouched; licence markers intact.
+- **Pending:** the owner reviews and pushes. Snowlog inherits the corrected `enforceLock` on the next engine
+  re-copy (still a single additive export, no contract change).
+
 ## 2026-12-19 — Make the element lock a true editor-wide invariant (central guard)
 - **Phase / issue:** P33
 - **What:** (engine) Added one central effective-lock guard and routed every mutation through it. New exported pure

@@ -240,60 +240,80 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
 
 // The element-lock invariant, as a pure function so it can be unit-tested without a DOM and shared by every
 // mutation. Given the current elements (`prev`) and a proposed new array, it returns the array the editor
-// commits: bindings are synced for unlocked elements (so an unlocked connector still follows its moving target),
-// then any element whose EFFECTIVE lock is set both before and after the change is restored to its previous
-// object (geometry, style, group and bindings untouched), and any locked element the proposal dropped is put
-// back. Because every edit sink routes its result through here (see `update`), no sink can forget the lock: a
-// locked element is never moved, resized, rotated, bent, re-bound, restyled, re-grouped, reordered or deleted —
-// however it was selected or reached.
+// commits, preserving a locked element's geometry, bindings AND z-order together. Because every edit sink routes
+// its result through here (see `update`), no sink can forget the lock: a locked element is never moved, resized,
+// rotated, bent, re-bound, restyled, re-grouped, reordered or deleted — however it was selected or reached.
 //
-// "Effective lock": an element's own `locked` flag, OR a bound text (a `text` with a `containerId`) whose
-// container is locked — a bound text has no independent existence, so it is locked with its shape. A connector
-// (arrow/line) is locked only by its own flag; being *bound* to a locked shape does not lock the connector (you
-// may still move or edit it — the locked shape never moves). Two deliberate policies fall out of freezing a
-// locked element to its previous object:
-//   • a locked connector bound to an *unlocked* shape does NOT follow when that shape moves — the lock wins over
-//     binding sync, so the connector keeps its geometry;
-//   • deleting a locked connector's (unlocked) target is allowed — the connector keeps its frozen geometry and
-//     only loses the dangling binding reference to the removed element.
-// A lock/unlock toggle passes through: an element whose `locked` flag itself changes is not "locked both before
-// and after", so locking and "Unlock all" still work. Additive: a new export, inherited by Snowlog on re-copy.
+// "Effective lock" (an element is *protected*): an element's own `locked` flag, OR a bound text (a `text` with a
+// `containerId`) whose container is locked — a bound text has no independent existence, so it is locked with its
+// shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does not lock
+// the connector (you may still move or edit it — the locked shape never moves). Lock state is read from `prev`,
+// so a change that only toggles an element's own `locked` flag ("Unlock all", or locking an unlocked element)
+// passes through: an unlock removes it from the protected set, a lock does not yet make it protected this round.
+//
+// The order matters (an earlier version synced the untrusted proposal first and leaked mutations past the lock):
+//   1. Build the canonical membership and z-order. Protected elements are ANCHORS: each keeps its PREV object
+//      (frozen geometry/style/group/bindings) and its PREV index as a z-order anchor; a locked element the
+//      proposal dropped is put back (a locked element is never deleted). Every other element (unlocked, new, or
+//      just-unlocked) takes its PROPOSED object and the proposed relative order, woven around the anchors — so an
+//      ordinary reorder of unlocked elements leaves a locked element's stacking unchanged, and a deletion keeps
+//      the legitimate unlocked reorder and new elements at their proposed slot.
+//   2. Sync bindings against that FINAL membership, so an unlocked connector or bound text follows its real,
+//      present target (a re-inserted locked container included) and a locked container's bound children stay
+//      attached.
+//   3. Re-freeze every anchor to its prev object (syncBindings may have moved a locked connector or re-centred a
+//      locked bound text) and validate its binding references against the final set, dropping only dangling ones.
+// So a locked connector bound to an *unlocked* shape does NOT follow when that shape moves (the lock wins over
+// binding sync), and deleting a locked connector's (unlocked) target keeps the connector's frozen geometry and
+// drops only the now-dangling reference. Additive: a new export, inherited by Snowlog on re-copy. O(n).
 export function enforceLock(prev, proposed) {
   const prevById = new Map(prev.map((e) => [e.id, e]));
   const nextById = new Map(proposed.map((e) => [e.id, e]));
-  const locked = (e, by) => !!(e && (e.locked || (E.isBoundText(e) && by.get(e.containerId)?.locked)));
-  // A restored locked connector loses only binding references to elements that no longer exist (its geometry,
-  // already frozen to `prev`, is kept); nothing else about it changes.
-  const dropDangling = (e) => {
-    if (e.type !== 'arrow' && e.type !== 'line') return e;
-    const killS = e.startId && !nextById.has(e.startId);
-    const killE = e.endId && !nextById.has(e.endId);
-    if (!killS && !killE) return e;
-    const out = { ...e };
-    if (killS) delete out.startId;
-    if (killE) delete out.endId;
-    return out;
-  };
-  const synced = E.syncBindings(proposed);
-  let out = synced.map((e) => {
-    const p = prevById.get(e.id);
-    return p && locked(p, prevById) && locked(nextById.get(e.id), nextById) ? dropDangling(p) : e;
-  });
-  // A locked element is never deleted: re-insert any effective-locked element the proposal dropped, keeping the
-  // previous order. A pure safety net — the delete sink already excludes locked, so this normally does nothing
-  // and never reorders a plain edit.
-  if (prev.some((p) => locked(p, prevById) && !nextById.has(p.id))) {
-    const kept = new Map(out.map((e) => [e.id, e]));
-    const seen = new Set();
-    const rebuilt = [];
-    for (const p of prev) {
-      if (kept.has(p.id)) { rebuilt.push(kept.get(p.id)); seen.add(p.id); }
-      else if (locked(p, prevById)) { rebuilt.push(dropDangling(p)); seen.add(p.id); }
-    }
-    for (const e of out) if (!seen.has(e.id)) rebuilt.push(e); // brand-new elements keep their place
-    out = rebuilt;
+  // Direct-lock anchors: an element locked in `prev`, unless this change unlocks it (present in the proposal with
+  // its own `locked` cleared — the "Unlock all" toggle). A bound text inherits its container's anchor state.
+  const unlockToggled = (e) => !!e.locked && !E.isBoundText(e) && nextById.has(e.id) && !nextById.get(e.id).locked;
+  const directAnchor = new Set();
+  for (const e of prev) if (e.locked && !unlockToggled(e)) directAnchor.add(e.id);
+  const protectedIds = new Set(
+    prev.filter((e) => directAnchor.has(e.id) || (E.isBoundText(e) && directAnchor.has(e.containerId))).map((e) => e.id),
+  );
+
+  // 1. Canonical membership + z-order: anchors (prev objects) woven into the proposed non-anchor order at their
+  //    prev indices.
+  const prevIndex = new Map(prev.map((e, i) => [e.id, i]));
+  const anchors = prev.filter((e) => protectedIds.has(e.id)); // prev order → prev-index ascending
+  const others = proposed.filter((e) => !protectedIds.has(e.id)); // proposed order, proposed objects
+  const canonical = [];
+  let oi = 0;
+  for (const a of anchors) {
+    const target = prevIndex.get(a.id);
+    while (canonical.length < target && oi < others.length) canonical.push(others[oi++]);
+    canonical.push(a);
   }
-  return out;
+  while (oi < others.length) canonical.push(others[oi++]);
+
+  // 2. Sync bindings against the final membership.
+  const synced = E.syncBindings(canonical);
+
+  // 3. Re-freeze the anchors and validate their binding references against the final set.
+  const finalIds = new Set(canonical.map((e) => e.id));
+  const fixRefs = (e) => {
+    if (e.type === 'arrow' || e.type === 'line') {
+      const killS = e.startId && !finalIds.has(e.startId);
+      const killE = e.endId && !finalIds.has(e.endId);
+      if (!killS && !killE) return e;
+      const out = { ...e };
+      if (killS) delete out.startId;
+      if (killE) delete out.endId;
+      return out;
+    }
+    if (E.isBoundText(e) && !finalIds.has(e.containerId)) {
+      const { containerId, align, ...rest } = e;
+      return rest;
+    }
+    return e;
+  };
+  return synced.map((e) => (protectedIds.has(e.id) ? fixRefs(prevById.get(e.id)) : e));
 }
 
 // How many elements the off-screen list shows at once (then an overflow note points to search): a huge drawing
