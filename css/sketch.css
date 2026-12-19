@@ -360,8 +360,10 @@
   display: none !important;
 }
 
-/* Visible keyboard focus. */
-.sk-editor:focus-visible {
+/* Visible keyboard focus. The drawing surface (the stage) is the focusable application; the editor root is a
+   group and no longer a tab stop, but its rule is kept harmless in case a host makes it focusable. */
+.sk-editor:focus-visible,
+.sk-stage:focus-visible {
   box-shadow: inset 0 0 0 2px var(--sk-accent);
 }
 

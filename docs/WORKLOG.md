@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Scope role=application to the drawing surface
+- **Phase / issue:** P32
+- **What:** (engine) The editor root (`.sk-editor`) is now a labelled `role="group"` and no longer a tab stop;
+  the drawing surface (`.sk-stage`) carries `role="application"`, is the focusable element (`tabindex="0"`) and
+  holds the `aria-describedby` instructions. The `<canvas>` is marked `aria-hidden` (its pixels mean nothing to
+  assistive tech; the elements list — added next — is the textual representation). The editor's keydown, copy and
+  paste listeners stay on the root and catch events bubbling from the stage; the two `ev.target === root` checks
+  now also accept the stage, and the internal `root.focus()` calls and the public `focus()` focus the stage.
+  Added a `.sk-stage:focus-visible` ring. The e2e walkthroughs focus `.sk-stage` and read its `aria-describedby`.
+- **Why:** So only the real drawing surface passes keystrokes straight to the canvas, and the toolbar, panels and
+  the coming elements list are reachable as ordinary, navigable widgets and lists instead of being trapped inside
+  one big application region.
+- **Rejected:** Leaving the whole editor as an application (the list and toolbar would not be browsable);
+  demoting the root while keeping focus on it (a focused group risks a screen reader intercepting the drawing
+  arrow keys in browse mode).
+- **Files:** js/editor.js, css/sketch.css, tests/e2e/editor.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm test` 107 pass; `npm run test:e2e` 55 pass in Chrome (the keyboard, clipboard, describedby and
+  presentation walkthroughs all green with the surface as the focusable application).
+- **Pending:** the accessible elements list itself (the listbox model, navigation and selection sync).
+
 ## 2026-12-19 — Plan P32 (accessible scene model)
 - **Phase / issue:** P32
 - **What:** Added `docs/phases/P32-accessible-scene-model.md`: the plan to expose an off-screen, navigable

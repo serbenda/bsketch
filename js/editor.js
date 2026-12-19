@@ -208,12 +208,17 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, (k === 'aria-label' || k === 'title') && typeof v === 'string' ? tr(v) : v])),
     ...children.flat().map((c) => (typeof c === 'string' ? tr(c) : c)));
   const helpId = `sk-help-${Math.random().toString(36).slice(2, 8)}`;
-  const root = ui('div', { class: `sk-editor${readOnly ? ' sk-readonly' : ''}`, tabindex: '0', role: 'application', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard', 'aria-describedby': readOnly ? null : helpId });
+  // The editor root is a labelled group, not an application: only the drawing surface (the stage, below) is the
+  // application that passes keystrokes straight to the canvas, so the toolbar, panels and the elements list are
+  // navigable as ordinary widgets and lists. The stage is the focusable surface; the root is not a tab stop.
+  const root = ui('div', { class: `sk-editor${readOnly ? ' sk-readonly' : ''}`, role: 'group', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard' });
   const help = ui('p', { class: 'sk-sr', id: helpId },
     'Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. '
     + 'Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; '
     + 'arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.');
-  const canvas = ui('canvas', { class: 'sk-canvas', 'aria-label': 'Drawing canvas' });
+  // The canvas pixels carry no meaning for assistive tech (the elements list, built below, is the textual
+  // representation), so the canvas is decorative; the stage around it is the named application surface.
+  const canvas = ui('canvas', { class: 'sk-canvas', 'aria-hidden': 'true' });
   const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true, maxlength: String(E.MAX_TEXT) });
   const status = ui('div', { class: 'sk-sr', 'aria-live': 'polite' });
   const toolButtons = new Map();
@@ -360,7 +365,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
   // On a phone the toolbar scrolls, so the selected tool's name is shown here (hidden on wider screens by CSS).
   const toolName = ui('div', { class: 'sk-toolname', 'aria-hidden': 'true' });
-  const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
+  // The drawing surface: the focusable application. Keystrokes here go to the canvas (the root's keydown
+  // listener handles them; events bubble up from the stage). Its description is the help text above.
+  const stage = ui('div', { class: 'sk-stage', role: 'application', tabindex: '0', 'aria-label': 'Drawing canvas', 'aria-describedby': readOnly ? null : helpId }, canvas, textBox);
   if (readOnly) root.append(stage);
   else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
   container.append(root);
@@ -1247,7 +1254,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setPresentTool('laser');
     status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
-    root.focus();
+    stage.focus();
   }
   function stopPresenting() {
     if (!presenting) return;
@@ -1270,7 +1277,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setTool(back.tool);
     status.textContent = '';
     redraw();
-    root.focus();
+    stage.focus();
   }
   // Speaker notes: hidden until asked for (the audience may see the same screen).
   function toggleNotes() {
@@ -1503,7 +1510,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
   function closeSearch() {
     searchBox.hidden = true;
-    root.focus();
+    stage.focus();
   }
   searchInput.addEventListener('input', () => {
     findAll();
@@ -1766,7 +1773,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) {
       ev.preventDefault();
       finishText();
-      root.focus();
+      stage.focus();
     }
     ev.stopPropagation();
   });
@@ -1813,7 +1820,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (presenting) { if (inkTool === 'pen') inkDown(ev); else laserAt(ev); return; }
     if (ev.button === 2) return; // the context menu, not a tool
     if (pointers.size >= 2) return; // a third finger changes nothing
-    if (tool !== 'text') root.focus({ preventScroll: true });
+    if (tool !== 'text') stage.focus({ preventScroll: true });
     else ev.preventDefault(); // so the click does not take focus away from the text box about to open
     canvas.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -2146,7 +2153,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     // Shortcuts work anywhere in the editor except while typing in a field.
     if (ev.target.closest('input, textarea, select')) return;
     // Enter and Space on a toolbar or panel button press that button.
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target !== root && ev.target.closest('button, a[href], [role="button"]')) return;
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target !== root && ev.target !== stage && ev.target.closest('button, a[href], [role="button"]')) return;
     const mod = ev.ctrlKey || ev.metaKey;
     const k = ev.key.toLowerCase();
     if (presenting) { presentKey(ev); return; }
@@ -2185,7 +2192,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && selected.size) { ev.preventDefault(); removeSelected(); return; }
     if (ev.key === 'Escape') { selected.clear(); announce(); setTool('select'); return; }
     // Tab goes through the elements while something is selected (Escape clears it and Tab leaves the editor).
-    if (ev.key === 'Tab' && ev.target === root && selected.size) {
+    if (ev.key === 'Tab' && (ev.target === root || ev.target === stage) && selected.size) {
       const list = [];
       for (const e of free()) if (!E.isBoundText(e) && !list.some((x) => e.group && x.group === e.group)) list.push(e);
       if (list.length) {
@@ -2359,7 +2366,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     getScene,
     setScene,
     zoomToFit,
-    focus: () => root.focus(),
+    focus: () => stage.focus(),
     setTool,
     destroy() {
       finishText();
