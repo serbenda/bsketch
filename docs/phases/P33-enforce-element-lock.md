@@ -1,10 +1,11 @@
 # P33 — Enforce the element lock across the editor
 
 - **Stage:** after 2.0 (fixes)
-- **Status:** ⬜ planned (deferred; not yet approved to implement)
+- **Status:** 🚧 in progress
 - **Issue:** —
-- **Dates:** — → —
-- **Owner approvals:** —
+- **Dates:** 2026-12-19 → —
+- **Owner approvals:** 2026-12-19 — the owner asked to continue the backlog and start P33 (the editor-wide
+  lock-enforcement gaps P32 deferred).
 
 ## Goal
 Make the element lock a true invariant: a locked element is never moved, resized, rotated, bent, re-bound,

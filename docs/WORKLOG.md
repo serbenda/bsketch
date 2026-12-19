@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Plan P33: enforce the element lock across the editor
+- **Phase / issue:** P33
+- **What:** Docs only. Opened P33: set its Status to in progress, start date 2026-12-19, and recorded the owner's
+  approval (continue the backlog, start P33). Kept the stub's Goal/Scope/acceptance. The approved approach is a
+  single central effective-lock guard in the mutation/sync layer (one place that, given a proposed new elements
+  array, restores any effective-locked element to its previous object), through which every edit sink is routed,
+  plus closing the three named gaps (`syncBindings`, the post-delete leftover selection's handles/edit, and
+  group/ungroup rewriting locked members).
+- **Why:** The owner asked to keep working through the backlog and the editor-wide lock gaps P32 honestly deferred
+  are the next block; recording the plan and the approval before touching code is the project's order of work.
+- **Rejected:** Patching each gap per sink (the stub's own rationale — a scattered set of checks is what let the
+  gaps exist; one central guard is harder to forget).
+- **Files:** docs/phases/P33-enforce-element-lock.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; code and suites unchanged since P32 closed (`npm test` 116, `npm run test:e2e` 60).
+- **Pending:** implement the central guard and the three gap fixes; unit + e2e; close the phase.
+
 ## 2026-12-19 — Keep P32 scoped: honest lock claims, defer editor-wide lock to P33
 - **Phase / issue:** P32 (and new P33)
 - **What:** Docs only, no code change. Softened P32's wording so it no longer claims a complete lock invariant:
