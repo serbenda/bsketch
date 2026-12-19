@@ -16,6 +16,34 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — Harden the accessible scene model (adversarial-pass fixes)
+- **Phase / issue:** P32
+- **What:** (engine) Fixed the four bugs and the i18n gap the Codex adversarial pass found in P32.
+  (1) The list's rebuild signature was id-only, so a change that kept the ids and reading order (text edit, frame
+  rename/membership, grouping, locking, undo/redo, `setScene` with the same ids) left the list stale; the
+  signature now covers every field an option shows — id, composed name (type, text, bound text, frame, group) and
+  locked state — in order. (2) Reaching an element through the list no longer lets a locked element become the
+  editable selection (so a following Delete/move/restyle can't touch it); locked options stay inspectable, marked
+  `aria-disabled` and named "…, locked". (3) Every selection-clearing path now keeps the live region and the list
+  in step — `setTool` announces when it drops the selection, and a marquee (or a blank click) syncs on pointer-up.
+  (4) `sceneModel` normalises an array `selected` to a Set once, so a 20,000-element scene is O(n), not O(n²).
+  (5) Added the `{type}: {text}` seam key to ES/PT/DE/IT and a new `locked` key to all eight languages; confirmed
+  every P32 seam string is present in the seven non-English dicts.
+- **Why:** So a screen-reader user never reads obsolete structure, can't use the list to defeat the element lock,
+  never sees a selection the canvas has dropped, and the model stays fast on the largest supported drawing.
+- **Rejected:** Patching the option DOM incrementally (a content signature with a full rebuild on change is
+  simpler and the rendered part is capped); hiding locked elements from the list (they should be inspectable, just
+  not editable from it); syncing the marquee on every drag frame (noisy for the live region; pointer-up is enough).
+- **Files:** js/editor.js, js/i18n.js, tests/editor.test.mjs, tests/e2e/editor.e2e.mjs, docs/phases/P32-accessible-scene-model.md
+- **Commits:** this one.
+- **Tested:** `npm test` 115 (2 new: locked naming; a 20k-element selection stays O(n) for an array and a Set and
+  agrees); `npm run test:e2e` 58 (2 new: the list syncs on group/lock/undo and a locked item is read-only in it;
+  the list selection clears on tool change, blank click and marquee). Semgrep p/default clean; check-records,
+  test-check-records, test-guard, test-githooks pass; portable build OK (522 KB, 12 modules). scene.js untouched
+  (contracts intact).
+- **Pending:** owner reviews and pushes; Snowlog re-copies the engine files (R-004), including the new `locked`
+  string and the completed `{type}: {text}` translations.
+
 ## 2026-12-19 — Close P32
 - **Phase / issue:** P32
 - **What:** Closed P32: its Result and acceptance criteria filled in and Status set to ✅; STATE's Current work,

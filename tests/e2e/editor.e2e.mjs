@@ -2284,3 +2284,86 @@ test('the accessible elements list: the AX tree exposes the drawing, and the key
     await page.close();
   }
 });
+
+test('the accessible list syncs on group, lock and undo; a locked item is read-only in the list', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    const names = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].map((li) => li.textContent)');
+    let ns = await names();
+    assert.equal(ns.filter((n) => /rectangle/.test(n)).length, 2, `two rectangles listed: ${ns.join(' | ')}`);
+
+    // Grouping changes the options' names without changing their ids or order: the id-only cache signature used
+    // to skip this rebuild, leaving the list stale. Now it rebuilds.
+    await page.press('a', { ctrl: true });
+    await page.press('g', { ctrl: true });
+    ns = await names();
+    assert.equal(ns.filter((n) => /grouped/.test(n)).length, 2, `grouping shows in the list: ${ns.join(' | ')}`);
+
+    // Undo (same ids, changed content) brings the list back.
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('z', { ctrl: true });
+    ns = await names();
+    assert.ok(!ns.some((n) => /grouped/.test(n)), `undo removed the grouping from the list: ${ns.join(' | ')}`);
+
+    // Locking: the items stay in the list to be inspected, but are marked disabled and locked.
+    await page.press('a', { ctrl: true });
+    await page.press('l', { ctrl: true, shift: true });
+    const locked = await page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].map((li) => `${li.getAttribute("aria-disabled")}|${li.textContent}`)');
+    assert.ok(locked.length === 2 && locked.every((s) => /^true\|.*locked/.test(s)), `locked items are aria-disabled and say locked: ${locked.join(' | ')}`);
+
+    // The list must not be a way around the lock: reaching a locked option does not make it the selection, so a
+    // following Delete on the canvas can't remove it.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.equal(await page.eval('document.querySelector(".sk-scene-list [role=option]").getAttribute("aria-selected")'), 'false', 'a locked item is not selected from the list');
+    const before = await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('Delete');
+    assert.equal(await page.eval('document.querySelectorAll(".sk-scene-list [role=option]").length'), before, 'a locked element is not deleted through the list');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the list selection clears with the canvas: tool change, blank click and marquee', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const at = await screen(page);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('r');
+    await page.drag(at(-160, -40), at(-60, 40));
+    await page.press('r');
+    await page.drag(at(60, -40), at(160, 40));
+    const selectedCount = () => page.eval('[...document.querySelectorAll(".sk-scene-list [role=option]")].filter((li) => li.getAttribute("aria-selected") === "true").length');
+
+    // Select one through the list, then a drawing-tool shortcut clears the canvas selection — the list follows.
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selectedCount() >= 1, 'an option is selected');
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.press('o');
+    assert.equal(await selectedCount(), 0, 'changing tool cleared the list selection');
+
+    // Select again, then a click on empty canvas clears it.
+    await page.press('v');
+    await page.eval('document.querySelector(".sk-scene-list [role=option]").click()');
+    assert.ok(await selectedCount() >= 1);
+    await page.eval('document.querySelector(".sk-stage").focus()');
+    await page.mouseClick(at(0, 180));
+    assert.equal(await selectedCount(), 0, 'a blank click cleared the list selection');
+
+    // A marquee over both is reflected in the list.
+    await page.drag(at(-220, -120), at(220, 120));
+    assert.equal(await selectedCount(), 2, 'a marquee selection is reflected in the list');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});

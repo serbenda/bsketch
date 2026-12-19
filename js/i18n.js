@@ -14,7 +14,7 @@ const ES = {
   'Drawing elements': 'Elementos del dibujo',
   'A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.':
     'Una lista de los elementos del dibujo. Usa las flechas arriba y abajo para recorrerlos y seleccionar cada uno en el lienzo.',
-  'in frame {name}': 'en el marco {name}', grouped: 'agrupado',
+  '{type}: {text}': '{type}: {text}', 'in frame {name}': 'en el marco {name}', grouped: 'agrupado', locked: 'bloqueado',
   '{n} more elements; open the search to find one': '{n} elementos más; abre la búsqueda para encontrar uno',
   'Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.':
     'Herramientas: V seleccionar, R rectángulo, D rombo, O elipse, A flecha, L línea, P lápiz, T texto, F marco, E goma; I inserta una imagen; G muestra la rejilla. Ctrl+flechas añade la siguiente forma, unida con una flecha. Intro crea la forma elegida en el centro, o escribe dentro de la seleccionada. Tab y Mayús+Tab recorren los elementos; las flechas los mueven; Alt+flechas cambian su tamaño; [ y ] los giran; Supr los borra; Escape quita la selección.',
@@ -182,7 +182,7 @@ const FR = {
   "Drawing elements": "Éléments du dessin",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "Une liste des éléments du dessin. Utilisez les flèches haut et bas pour les parcourir et sélectionner chacun sur la toile.",
-  "{type}: {text}": "{type} : {text}", "in frame {name}": "dans le cadre {name}", "grouped": "groupé",
+  "{type}: {text}": "{type} : {text}", "in frame {name}": "dans le cadre {name}", "grouped": "groupé", "locked": "verrouillé",
   "{n} more elements; open the search to find one": "{n} éléments de plus ; ouvrez la recherche pour en trouver un",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "Outils : V sélectionner, R rectangle, D losange, O ellipse, A flèche, L ligne, P crayon, T texte, F cadre, E gomme ; I insère une image ; G affiche la grille. Ctrl+flèches ajoute la forme suivante, reliée par une flèche. Entrée crée la forme choisie au centre, ou écrit dans celle qui est sélectionnée. Tab et Maj+Tab parcourent les éléments ; les flèches les déplacent ; Alt+flèches les redimensionnent ; [ et ] les font pivoter ; Suppr les efface ; Échap annule la sélection.",
   "Frame": "Cadre",
@@ -471,7 +471,7 @@ const PT = {
   "Drawing elements": "Elementos do desenho",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "Uma lista dos elementos do desenho. Use as setas para cima e para baixo para percorrê-los e selecionar cada um na tela.",
-  "in frame {name}": "na moldura {name}", "grouped": "agrupado",
+  "{type}: {text}": "{type}: {text}", "in frame {name}": "na moldura {name}", "grouped": "agrupado", "locked": "bloqueado",
   "{n} more elements; open the search to find one": "mais {n} elementos; abra a pesquisa para encontrar um",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "Ferramentas: V selecionar, R retângulo, D losango, O elipse, A seta, L linha, P lápis, T texto, F moldura, E borracha; I insere uma imagem; G mostra a grelha. Ctrl+setas acrescenta a forma seguinte, ligada por uma seta. Enter cria a forma escolhida no centro, ou escreve dentro da selecionada. Tab e Shift+Tab percorrem os elementos; as setas movem-nos; Alt+setas mudam o tamanho; [ e ] rodam-nos; Delete apaga-os; Escape limpa a seleção.",
   "Frame": "Moldura",
@@ -759,7 +759,7 @@ const DE = {
   "Drawing elements": "Elemente der Zeichnung",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "Eine Liste der Elemente der Zeichnung. Mit den Pfeiltasten nach oben und unten bewegst du dich durch sie und wählst jedes auf der Zeichenfläche aus.",
-  "in frame {name}": "im Rahmen {name}", "grouped": "gruppiert",
+  "{type}: {text}": "{type}: {text}", "in frame {name}": "im Rahmen {name}", "grouped": "gruppiert", "locked": "gesperrt",
   "{n} more elements; open the search to find one": "{n} weitere Elemente; öffne die Suche, um eines zu finden",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "Werkzeuge: V Auswählen, R Rechteck, D Raute, O Ellipse, A Pfeil, L Linie, P Stift, T Text, F Rahmen, E Radierer; I fügt ein Bild ein; G zeigt das Raster. Strg+Pfeiltasten fügt die nächste Form hinzu, mit einem Pfeil verbunden. Eingabe erstellt die gewählte Form in der Mitte oder schreibt in die ausgewählte. Tab und Umschalt+Tab gehen die Elemente durch; Pfeiltasten verschieben sie; Alt+Pfeiltasten ändern ihre Größe; [ und ] drehen sie; Entf löscht sie; Esc hebt die Auswahl auf.",
   "Frame": "Rahmen",
@@ -1045,7 +1045,7 @@ const IT = {
   "Drawing elements": "Elementi del disegno",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "Un elenco degli elementi del disegno. Usa le frecce su e giù per scorrerli e selezionare ciascuno sulla tela.",
-  "in frame {name}": "nella cornice {name}", "grouped": "raggruppato",
+  "{type}: {text}": "{type}: {text}", "in frame {name}": "nella cornice {name}", "grouped": "raggruppato", "locked": "bloccato",
   "{n} more elements; open the search to find one": "altri {n} elementi; apri la ricerca per trovarne uno",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "Strumenti: V seleziona, R rettangolo, D rombo, O ellisse, A freccia, L linea, P matita, T testo, F cornice, E gomma; I inserisce un'immagine; G mostra la griglia. Ctrl+frecce aggiunge la forma successiva, collegata da una freccia. Invio crea la forma scelta al centro, o scrive dentro quella selezionata. Tab e Maiusc+Tab scorrono gli elementi; le frecce li spostano; Alt+frecce li ridimensionano; [ e ] li ruotano; Canc li elimina; Esc annulla la selezione.",
   "Frame": "Cornice",
@@ -1331,7 +1331,7 @@ const ZH = {
   "Drawing elements": "绘图元素",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "绘图中各元素的列表。使用上下方向键在其中移动，并在画布上选择每一个。",
-  "{type}: {text}": "{type}：{text}", "in frame {name}": "在框架 {name} 中", "grouped": "已编组",
+  "{type}: {text}": "{type}：{text}", "in frame {name}": "在框架 {name} 中", "grouped": "已编组", "locked": "已锁定",
   "{n} more elements; open the search to find one": "还有 {n} 个元素；打开搜索以查找",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "工具：V 选择，R 矩形，D 菱形，O 椭圆，A 箭头，L 直线，P 铅笔，T 文本，F 框架，E 橡皮擦；I 插入图片；G 显示网格。Ctrl+方向键添加下一个形状，并用箭头连接。Enter 在中心创建所选形状，或在选中的形状内书写。Tab 和 Shift+Tab 依次切换元素；方向键移动元素；Alt+方向键调整大小；[ 和 ] 旋转；Delete 删除；Esc 清除选择。",
   "Frame": "框架",
@@ -1617,7 +1617,7 @@ const JA = {
   "Drawing elements": "描画内の要素",
   "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.":
     "描画内の要素の一覧です。上下の矢印キーで移動し、キャンバス上でそれぞれを選択できます。",
-  "{type}: {text}": "{type}：{text}", "in frame {name}": "フレーム {name} 内", "grouped": "グループ化",
+  "{type}: {text}": "{type}：{text}", "in frame {name}": "フレーム {name} 内", "grouped": "グループ化", "locked": "ロック済み",
   "{n} more elements; open the search to find one": "他に {n} 個の要素があります。検索で見つけてください",
   "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "ツール：V 選択、R 四角形、D ひし形、O 楕円、A 矢印、L 線、P 鉛筆、T テキスト、F フレーム、E 消しゴム。I で画像を挿入、G でグリッドを表示します。Ctrl+矢印キーで、矢印でつないだ次の図形を追加します。Enter で選択中のツールの図形を中央に作成するか、選択した図形の中に入力します。Tab と Shift+Tab で要素を順に選択し、矢印キーで移動、Alt+矢印キーでサイズ変更、[ と ] で回転、Delete で削除、Esc で選択を解除します。",
   "Frame": "フレーム",

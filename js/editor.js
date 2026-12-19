@@ -200,7 +200,10 @@ const FRAME_SCAN_MAX = 200;
 // Additive: a new export, so Snowlog inherits it on re-copy with no change to any existing caller.
 export function sceneModel(elements, { t = null, selected = null, limit = Infinity } = {}) {
   const tr = typeof t === 'function' ? t : (t && typeof t === 'object' ? (s) => (Object.hasOwn(t, s) ? t[s] : s) : (s) => s);
-  const has = selected instanceof Set ? (id) => selected.has(id) : Array.isArray(selected) ? (id) => selected.includes(id) : () => false;
+  // Normalise the selection to a Set once, so membership is O(1) per element (an array given straight would be
+  // O(n) per element — O(n²) over a 20,000-element scene).
+  const sel = selected instanceof Set ? selected : Array.isArray(selected) ? new Set(selected) : null;
+  const has = sel ? (id) => sel.has(id) : () => false;
   const items = elements.filter((e) => !E.isBoundText(e));
   const ordered = items.length <= READING_SORT_MAX
     ? items.slice().sort((a, b) => (Math.abs(E.aabb(a).y - E.aabb(b).y) > 10 ? E.aabb(a).y - E.aabb(b).y : E.aabb(a).x - E.aabb(b).x))
@@ -226,7 +229,9 @@ export function sceneModel(elements, { t = null, selected = null, limit = Infini
     const frameName = frameOf(e);
     if (frameName) name += `, ${tr('in frame {name}').replace('{name}', frameName)}`;
     else if (e.group && (groupSize.get(e.group) || 0) > 1) name += `, ${tr('grouped')}`;
-    return { id: e.id, type: e.type, name, selected: has(e.id) };
+    const locked = !!e.locked;
+    if (locked) name += `, ${tr('locked')}`;
+    return { id: e.id, type: e.type, name, selected: has(e.id), locked };
   });
   return { items: entries, total };
 }
@@ -472,15 +477,23 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // meaningful name, selection reflected, and keyboard navigation that moves the editor's selection to the element
   // reached (selection follows focus). It is rebuilt only when the set of elements changes (not on a pure move or
   // every animation frame), and the rendered part is capped, so it stays within the performance budget.
-  let listSig = ''; // the ids currently rendered: skip rebuilding the DOM when they are unchanged
+  let listSig = ''; // what is currently rendered: skip rebuilding the DOM when nothing an option shows has changed
   let activeListId = null; // the option that holds the single tab stop (roving tabindex)
   function buildSceneList() {
     const model = sceneModel(scene.elements, { t, selected, limit: LIST_CAP });
-    const sig = `${model.total}|${model.items.map((it) => it.id).join(',')}`;
+    // The signature covers every field an option renders — its id, its name (which already folds in type, text,
+    // bound text, frame name/membership and group membership) and its locked state — and their order. A change to
+    // any of those (an edit, a rename, grouping, a move into a frame, a lock, undo/redo, setScene with the same
+    // ids) differs here and rebuilds; a pure move that doesn't reorder does not. Selection is synced separately,
+    // always, below.
+    const sig = `${model.total}\u001e${model.items.map((it) => `${it.id}\u001f${it.name}\u001f${it.locked ? 1 : 0}`).join('\u001e')}`;
     if (sig !== listSig) {
       listSig = sig;
       const opts = model.items.map((it) => {
-        const li = el('li', { class: 'sk-scene-item', role: 'option', 'data-id': it.id, 'aria-selected': String(it.selected), tabindex: '-1' }, it.name);
+        // A locked element stays in the list to be inspected, but can't become the editable selection, so it is
+        // marked disabled (and focusListItem won't select it).
+        const li = el('li', { class: 'sk-scene-item', role: 'option', 'data-id': it.id, 'aria-selected': String(it.selected), 'aria-disabled': it.locked ? 'true' : null, tabindex: '-1' }, it.name);
+        if (it.locked) li.dataset.locked = '1';
         li.addEventListener('click', () => focusListItem(li));
         return li;
       });
@@ -507,14 +520,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function updateSceneSelection() {
     for (const li of sceneList.children) if (li.dataset.id) li.setAttribute('aria-selected', String(selected.has(li.dataset.id)));
   }
-  // Moving to an option selects its element on the canvas and reveals it (selection follows focus).
+  // Moving to an option focuses it (so it is inspectable) and, unless it is locked or the overflow note, selects
+  // its element on the canvas and reveals it (selection follows focus). A locked element is never made the
+  // editable selection — so the list can't be a way around the lock (delete, move, restyle).
   function focusListItem(li) {
     if (!li) return;
     activeListId = li.dataset.id ?? null;
     for (const k of sceneList.children) k.tabIndex = k === li ? 0 : -1;
     li.focus();
     const id = li.dataset.id;
-    if (!id || li.dataset.more || !byId(id)) return;
+    if (!id || li.dataset.more || li.dataset.locked || !byId(id)) return;
     setTool('select');
     select([id]);
     revealSelection();
@@ -834,7 +849,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function setTool(t) {
     finishText();
     tool = t;
-    if (t !== 'select') selected.clear();
+    // Switching to a drawing tool drops the selection; keep the live region and the elements list in step, so an
+    // option never still reads as selected when the canvas has nothing selected.
+    if (t !== 'select' && selected.size) { selected.clear(); announce(); }
     for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === t));
     // The selected tool becomes the toolbar's single tab stop.
     if (toolButtons.has(t)) setTabstop(toolButtons.get(t));
@@ -2250,6 +2267,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     action = null;
     if (['move', 'resize', 'resize1', 'rotate', 'endpoint', 'bend', 'erase'].includes(kind)) changed();
     else {
+      // A marquee (or a blank click that cleared the selection) changed `selected` directly during the drag:
+      // bring the live region and the elements list into step now that it has settled.
+      if (kind === 'marquee') announce();
       syncPanel();
       redraw();
     }

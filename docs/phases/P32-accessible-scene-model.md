@@ -135,4 +135,12 @@ exactly as P31 documented. No new entry point → no new THREAT_MODEL row expect
   `js/i18n.js` (the new UI strings), `css/sketch.css` (`.sk-scene-list`, `.sk-stage:focus-visible`). All additive:
   the `sceneModel` export and the new `t` keys are inherited on re-copy; Snowlog can pass its own `t` to translate
   the new strings and otherwise needs no change (R-004).
+- **Review follow-up (2026-12-19):** the three reviewers passed (DoD READY, architecture CONSISTENT); the Codex
+  adversarial pass found four bugs and an i18n gap, all fixed (see WORKLOG "Harden the accessible scene model"):
+  the list's rebuild signature now covers every rendered field (not just ids), so same-id content changes (edit,
+  rename, group, lock, undo/redo, `setScene`) no longer leave it stale; a locked element can't be made the
+  editable selection through the list (it stays inspectable, `aria-disabled`); every selection-clearing path
+  (tool change, blank click, marquee) now syncs the live region and the list; `sceneModel` normalises an array
+  `selected` to a Set so a 20,000-element scene stays O(n); and the `{type}: {text}` / `locked` seam strings are
+  complete across the eight languages. Regressions added (unit + e2e). `npm test` 115, `npm run test:e2e` 58.
 - **PR:** # (the agent doesn't push; the owner reviews and pushes)

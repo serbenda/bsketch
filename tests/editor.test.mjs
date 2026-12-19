@@ -75,3 +75,28 @@ test('scene model: every name goes through the i18n t seam (function or map)', (
   assert.equal(byFn[0].name, 'RECTANGLE, GROUPED', 'a translator function is used too');
   assert.equal(sceneModel(els).items[0].name, 'rectangle, grouped', 'English by default');
 });
+
+test('scene model: a locked element is marked locked in its name and flag', () => {
+  const els = [rect('a', 0, 0), rect('b', 0, 100, { locked: true })];
+  const { items } = sceneModel(els);
+  assert.equal(items[0].locked, false);
+  assert.equal(items[1].locked, true);
+  assert.equal(items[1].name, 'rectangle, locked');
+});
+
+test('scene model: a large selection is O(n), array or Set, with the same result', () => {
+  const n = 20000; // the supported maximum
+  const els = Array.from({ length: n }, (_, i) => rect(`r${i}`, (i % 200) * 10, Math.floor(i / 200) * 10));
+  const ids = els.slice(0, 1000).map((e) => e.id);
+  const time = (sel) => { const t0 = performance.now(); const r = sceneModel(els, { selected: sel }); return [performance.now() - t0, r]; };
+  const [tSet, rSet] = time(new Set(ids));
+  const [tArr, rArr] = time(ids);
+  const count = (r) => r.items.filter((it) => it.selected).length;
+  assert.equal(rArr.total, n);
+  assert.equal(count(rArr), 1000, 'the array selection is reflected');
+  assert.equal(count(rSet), 1000, 'the Set selection is reflected');
+  assert.deepEqual(rArr.items.map((it) => it.selected), rSet.items.map((it) => it.selected), 'array and Set agree');
+  // Normalising the array to a Set keeps it near the Set form; an O(n²) `array.includes` per element would be
+  // dozens of times slower. A generous absolute ceiling keeps the test from flaking on a slow machine.
+  assert.ok(tArr < Math.max(250, tSet * 8 + 100), `array selection must stay ~O(n) (array ${tArr.toFixed(1)}ms vs Set ${tSet.toFixed(1)}ms)`);
+});
