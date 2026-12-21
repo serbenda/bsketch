@@ -16,26 +16,41 @@
 - **Pending:**
 -->
 
-## 2026-12-21 — Plan P34: `sceneFrom`, an object-accepting scene constructor for embedders
+## 2026-12-21 — P34: `sceneFrom`, an object-accepting scene constructor for embedders
 - **Phase / issue:** P34
-- **What:** Docs only. Opened P34: wrote the phase file (Status in progress, 2026-12-21, owner approval recorded).
-  The approved approach is to make the engine's existing internal `sceneFrom(data)` a public additive export.
-  `sceneFrom` already does all of `parseScene`'s validation/cleaning on an already-parsed object and is already the
-  single validation path for both `parseScene` (which is `JSON.parse` + `sceneFrom`) and `parseLibrary`; this phase
-  only exports and documents it, adds an equality test, and does not touch Snowlog.
-- **Why:** Snowlog parses a drawing's JSON twice on open — once itself to report what opening cut, once inside the
-  engine (`parseScene` only takes text) — the double parse P29 noted. A public `sceneFrom(obj)` lets it parse once
-  while keeping identical validation. The owner asked to keep working the backlog; recording the plan before code
-  is the project's order of work.
-- **Rejected:** A second `parseScene` that returns the parsed data too (leaks a parsing concern into the save
-  path); an options argument on `sceneFrom` (none is needed to produce the same scene, and `parseScene` has none —
-  mirroring it exactly is what guarantees zero drift; a later option would itself be additive). Making opening
-  throw `over_limits` (the brief's wording, but it would change `parseScene`'s frozen behaviour — opening cuts to
-  the limits silently; only `serializeScene` refuses an over-limit scene).
-- **Files:** docs/phases/P34-scene-from-object.md, docs/WORKLOG.md
-- **Commits:** this one.
-- **Tested:** docs only; code and suites unchanged since P33 (`npm test` 136, `npm run test:e2e` 64).
-- **Pending:** export `sceneFrom`, the equality unit test, the ARCHITECTURE bullet; verify and close.
+- **What:** (engine) Made the scene module's existing internal `sceneFrom(data)` a public additive export, with an
+  embedder-facing doc comment. No change to its body or to `parseScene`, which already was `JSON.parse(text)` +
+  `sceneFrom(data)` (its only text-specific step, with the `bad_file` catch); `sceneFrom` is already the single
+  validation path for both `parseScene` and `parseLibrary`, so the export is pure surface — zero behaviour drift by
+  construction. Documented it in ARCHITECTURE's embedder contract. Added an equality unit test. Snowlog not
+  touched (engine-only phase; it adopts `sceneFrom` on the next re-copy).
+- **Why:** Snowlog parses a drawing's JSON twice on open — once itself (`loadDrawing` → `JSON.parse`, to compute
+  `lostOnOpen`) and once inside the engine (`parseScene` only takes text) — the double parse P29 noted. A public
+  `sceneFrom(obj)` lets it parse once with identical validation.
+- **Rejected:** A second `parseScene` variant that also returns the parsed data (leaks parsing into the save path);
+  an options argument on `sceneFrom` (none is needed to produce the same scene, and `parseScene` has none —
+  mirroring it exactly is what guarantees no drift; a later option would itself be additive); making opening throw
+  `over_limits` (the brief's wording, but it would change `parseScene`'s frozen behaviour — opening cuts to the
+  limits silently and returns a within-limit scene; only `serializeScene` refuses an over-limit scene). The
+  equality test asserts identical silent cutting and keeps a separate check that `serializeScene` still throws
+  `over_limits`.
+- **Files:** js/scene.js (export + comment), tests/scene.test.mjs, docs/ARCHITECTURE.md, docs/phases/P34-scene-from-object.md
+- **Commits:** `a20f136` (plan), this one (feature).
+- **Tested:** `npm test` 137 (+1: `sceneFrom(obj)` deep-equals `parseScene(JSON.stringify(obj))` across normal,
+  frames+bound-text+picture, `.excalidraw`, and hostile/over-limit inputs — prototype-named file keys, duplicate
+  ids, over-long text, too many points, more than MAX_ELEMENTS; plus `bad_file` on a non-scene and the
+  `serializeScene` `over_limits` contract intact). `npm run test:e2e` 64 in Chrome — every test passes in
+  isolation; the full concurrent suite is timing-flaky on this machine under load (a UI test took 27 s vs 4.6 s
+  run alone), and the tests that flaked (all editor-UI, none touching `sceneFrom`) all pass when run on their own.
+  The two seen failing in the first run pass identically with AND without the `scene.js` diff (checked by stashing
+  it), so the flakiness is the environment, not this change. Semgrep p/default clean on `js/scene.js` (the one
+  finding is a pre-existing pattern in an older `scene.test.mjs` assertion, not in the added lines);
+  `scripts/check-records.sh` (STATE 127/150), `test-guard.sh`, `test-check-records.sh`, `test-githooks.sh` pass;
+  portable build OK (532 KB, 12 modules). (shellcheck isn't installed on this machine; no shell script changed.)
+  `parseScene`/`serializeScene`/`mergeScenes` contracts and signatures untouched; licence marker intact.
+- **Pending:** the owner reviews and pushes; Snowlog adopts `sceneFrom` in `loadDrawing` on the next engine
+  re-copy (parse the file once: `JSON.parse` for its `lostOnOpen` compare, then `sceneFrom(data)` instead of
+  `parseScene(text)`).
 
 ## 2026-12-19 — Fix enforceLock: relative z-order anchoring, unlock a directly-locked bound text (confirmation pass)
 - **Phase / issue:** P33
