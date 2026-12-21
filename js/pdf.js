@@ -75,14 +75,12 @@ export function makePdf(pages, { longSide = 842, title = '', maxBytes = Infinity
   return out;
 }
 
-// The export's budget, as named constants.
-// Pages: the engine already caps a drawing's slides at 500 (MAX_SLIDES), so this mirrors that ceiling and keeps
-// pdf.js self-contained (it enforces it itself, independent of how many frames it is handed).
-export const MAX_PDF_PAGES = 500;
-// Bytes: the memory the accumulated (small) JPEG pages may use. This is the binding guard: a full-resolution page
-// is freed as soon as its JPEG bytes are read, so peak memory is ≈ one page's pixels + this. 128 MiB of JPEG holds
-// a few hundred ordinary slides; makePdf briefly doubles it while concatenating, which a tab handles comfortably,
-// where an unbounded buffer froze or OOM'd it.
+// The export's memory budget, as a named constant.
+// Bytes: the memory the accumulated (small) JPEG pages may use. This is the binding, site-computable guard: a
+// full-resolution page is freed as soon as its JPEG bytes are read, so peak memory is ≈ one page's pixels + this.
+// 128 MiB of JPEG holds a few hundred ordinary slides; makePdf briefly doubles it while concatenating, which a tab
+// handles comfortably, where an unbounded buffer froze or OOM'd it. (There is no page-count cap here: the engine's
+// slideFrames() already bounds the deck to MAX_SLIDES; see js/app.js.)
 export const MAX_PDF_BYTES = 128 * 1024 * 1024;
 
 // Encode a drawing's slides into PDF pages ONE AT A TIME, freeing each page's full-resolution bitmap before the
@@ -95,18 +93,13 @@ export const MAX_PDF_BYTES = 128 * 1024 * 1024;
 //   onProgress(done, total)   called before each page is rendered (done is 1-based)
 //   shouldCancel()            truthy → stop now (between pages), free everything and throw `cancelled`
 //   yieldTo()                 awaited between pages so the UI can repaint and the cancel act (e.g. an rAF)
-//   maxPages / maxBytes       the budget; exceeding them throws `too_many_pages` / `too_big`
-//   totalPages                the drawing's TRUE page count for the page-budget check, when `frames` has already
-//                             been capped elsewhere (the caller passes the un-capped count so an over-budget deck
-//                             errors instead of silently exporting the capped subset); defaults to frames.length
+//   maxBytes                  the accumulated-JPEG budget; exceeding it throws `too_big`
 // Returns [{ jpeg: Uint8Array, width, height }] ready for makePdf. Throws an Error with a `.code`.
 export async function encodePdfPages(frames, {
-  renderPage, decode, onProgress, shouldCancel, yieldTo, maxPages = MAX_PDF_PAGES, maxBytes = MAX_PDF_BYTES, totalPages,
+  renderPage, decode, onProgress, shouldCancel, yieldTo, maxBytes = MAX_PDF_BYTES,
 } = {}) {
   const n = frames.length;
   if (!n) throw new Error('no_pages');
-  const budgetPages = totalPages ?? n;
-  if (budgetPages > maxPages) throw pdfError('too_many_pages', { pages: budgetPages, max: maxPages });
   const pages = [];
   let bytes = 0;
   for (let i = 0; i < n; i++) {

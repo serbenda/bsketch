@@ -16,6 +16,49 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P35 review 2: revert the site-side page count, keep the byte budget, harden the guard
+- **Phase / issue:** P35
+- **What:** (site only — no engine file changed) Course-correction after a second Codex pass showed the
+  `pdfPageCount`/`totalPages` approach (review 1) made things worse.
+  1. Reverted the site-side page-count path entirely: removed `pdfPageCount` (and its `inFrame` import) from
+     `js/app.js`, the `totalPages`/`maxPages` options and the `MAX_PDF_PAGES` constant from `js/pdf.js`, and the
+     `too_many_pages` error and notice. Correctly erroring on ">500 pages" needs the engine's `slideFrames` to
+     report that it truncated (it scans the first 2000 frames, then caps at 500); recomputing it site-side is
+     either O(n²) (an ~11.5 s freeze on 20k frames — reintroducing the DoS) or divergent from what the renderer
+     actually produces. So PDF export now renders exactly the frames `slideFrames()` returns (≤500); the engine's
+     500-slide cap is pre-existing, app-wide behaviour (presentation mode caps identically), not a P35 error.
+  2. Kept the real, site-computable memory guard: `MAX_PDF_BYTES` (128 MiB) accumulated-JPEG budget →
+     `too_big` with the clear notice. Kept one-page-at-a-time sequential rendering and the per-run cancel token.
+  3. Hardened the re-entry guard: the `try/finally` now starts immediately after `pdfRun = run`, so every setup
+     step (slide discovery, progress setup, `rememberOpener`, `showModal`) is covered; an `opened` flag tracks
+     whether `showModal` actually opened the dialog (only then is it closed); and `finally` clears the guard only
+     when `pdfRun === run`. A synchronous throw in setup (e.g. a `showModal` `InvalidStateError`) no longer leaves
+     `pdfRun` stuck, so a later export still works.
+- **Why:** the reviewers passed P35 but the second Codex pass flagged that review 1's page-count error was a
+  regression — a DoS (O(n²)) or a divergence from the renderer — and that a setup throw could strand the in-flight
+  guard. Reverting to the engine's existing cap and keeping only the byte budget removes both without touching the
+  engine.
+- **Rejected:** keeping any site-side slide-count recomputation (O(n²) DoS or renderer divergence — the honest fix
+  needs the engine to expose a truncated flag from `slideFrames`, recorded as a deferred engine follow-up);
+  erroring on >500 slides at all (it is pre-existing app-wide behaviour, identical to presentation mode, not a P35
+  concern).
+- **Files:** js/pdf.js (drop `MAX_PDF_PAGES`/`maxPages`/`totalPages`/`too_many_pages`), js/app.js (drop
+  `pdfPageCount`/`inFrame`, guard moved to cover setup, `opened` flag, conditional guard clear), js/i18n.js
+  (remove the now-unused "more frames…" string in all 8 languages), tests/pdf.test.mjs, tests/e2e/editor.e2e.mjs,
+  docs/phases/P35-pdf-export-memory.md, docs/STATE.md, CHANGELOG.md
+- **Commits:** this one (the course-correction).
+- **Tested:** `npm test` 141 (removed the page-count/`totalPages` tests; kept `makePdf` byte-identical within a
+  byte budget and rejects past it; `encodePdfPages` one page at a time with each freed; the byte-budget + no_pages
+  rejections; cancel between pages frees the bitmap). `npm run test:e2e` 67 in Chrome (cancel downloads nothing;
+  Esc keeps the modal up until the in-flight render settles then a fresh export works; a setup throw — `showModal`
+  stubbed to throw for `#pdf-dialog` — leaves no stuck guard so a later export succeeds; the existing "PDF from the
+  menu" stays green). Semgrep p/default clean on js/pdf.js, js/app.js (0 findings); check-records (STATE 146/150)
+  and the check-records/guard/githooks self-tests pass; portable build OK (544 KB, 12 modules). No engine file
+  changed; licence markers intact; `makePdf` output byte-identical for in-budget decks.
+- **Pending:** the owner reviews and pushes; a proper "refuse/notify when the drawing has more slides than fit"
+  needs the engine to expose a truncated flag from `slideFrames` — a deferred bsketch engine follow-up; so is
+  explicit disposal of render.js's per-page canvas.
+
 ## 2026-12-21 — P35 review: fix the Codex adversarial pass's three PDF-export findings
 - **Phase / issue:** P35
 - **What:** (site only — no engine file changed) Fixed the three bugs the Codex adversarial review found in the

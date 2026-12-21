@@ -1308,25 +1308,29 @@ test('PDF export: Esc keeps the modal up until the in-flight render settles, the
   }
 });
 
-test('PDF export: a drawing with more pages than the budget errors instead of silently dropping pages', { skip }, async () => {
+test('PDF export: a throw during setup leaves no stuck in-flight guard, so a later export works', { skip }, async () => {
   const page = await browser.newPage();
   try {
     await open(page);
-    // Open a drawing with 501 top-level frames (one page each) — one more than the 500-page budget.
-    await page.eval(`(() => {
-      const els = [];
-      for (let i = 0; i < 501; i++) els.push({ id: 'f' + i, type: 'frame', x: (i % 20) * 360, y: Math.floor(i / 20) * 260, w: 300, h: 200, seed: i + 1 });
-      window.__file = new File([JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els })], 'toomany.sketch');
-      const dt = new DataTransfer(); dt.items.add(window.__file);
-      const f = document.getElementById('file'); f.files = dt.files; f.dispatchEvent(new Event('change'));
-    })()`);
-    await page.waitFor('/toomany\\.sketch/.test(document.getElementById("status").textContent) && !document.getElementById("canvas").inert', 20000);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
     await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; };');
+    // Make showModal throw synchronously during setup; the re-entry guard must still clear so a later export works.
+    await page.eval('window.__realShowModal = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { if (this.id === "pdf-dialog") throw new Error("boom"); return window.__realShowModal.apply(this, arguments); };');
     await page.click('#menu-button');
     await page.click('#pdf');
-    await page.waitFor('/split the drawing/.test(document.getElementById("status").textContent)', 20000);
-    assert.equal(await page.eval('window.__blobs.length'), 0, 'an over-budget drawing exports nothing');
-    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), false, 'the dialog is closed again');
+    await page.waitFor('/could not make the PDF/.test(document.getElementById("status").textContent)', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'the failed setup downloaded nothing');
+    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), false, 'no dialog was left open');
+    // Restore showModal: a fresh export must succeed (the guard was not left stuck).
+    await page.eval('HTMLDialogElement.prototype.showModal = window.__realShowModal;');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('window.__blobs.length === 1', 20000);
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();

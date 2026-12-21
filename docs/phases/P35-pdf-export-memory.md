@@ -21,8 +21,9 @@ same PDF bytes for a deck that fits the budget.
   building when the images pass it. Add a pure, DOM-free, dependency-injected `encodePdfPages(frames, opts)` that
   encodes slides one at a time: render → decode to read width/height → read the JPEG bytes → **free the
   full-resolution bitmap** (`bmp.close()`) before the next page, accumulating only the (small) JPEG byte arrays;
-  it enforces `maxPages`/`maxBytes`, reports progress, is cancellable and yields to the event loop between pages.
-  Named constants `MAX_PDF_PAGES` (= the engine's `MAX_SLIDES`, 500) and `MAX_PDF_BYTES` (128 MiB of JPEG bytes).
+  it enforces `maxBytes`, reports progress, is cancellable and yields to the event loop between pages. Named
+  constant `MAX_PDF_BYTES` (128 MiB of JPEG bytes). (No page-count cap: the engine's `slideFrames` already bounds
+  the deck to `MAX_SLIDES` = 500, app-wide — see the review note below.)
 - `js/app.js` (site): rewire the PDF button to drive `encodePdfPages` with the real browser encoders
   (`toImageBlob` + `createImageBitmap`), show a small modal progress dialog ("Making the PDF…", "Page N of M…", a
   progress bar) with a Cancel button, yield (`requestAnimationFrame`) between pages so the UI stays responsive and
@@ -33,8 +34,8 @@ same PDF bytes for a deck that fits the budget.
 - `js/i18n.js` (site translations; Snowlog passes its own `t`, so this file never reaches the engine): the new
   UI strings in all eight languages.
 - Tests: unit for `makePdf` (in-budget output byte-identical; the `maxBytes` rejection path) and for
-  `encodePdfPages` (never more than one bitmap alive; each page freed, the last one too; `too_many_pages`,
-  `too_big` and `cancelled` paths free the bitmap); e2e for a multi-frame export (valid download) and the cancel
+  `encodePdfPages` (never more than one bitmap alive; each page freed, the last one too; the `too_big`,
+  `no_pages` and `cancelled` paths free the bitmap); e2e for a multi-frame export (valid download) and the cancel
   path.
 
 **Out:**
@@ -54,20 +55,22 @@ same PDF bytes for a deck that fits the budget.
 - [x] Pages are rendered/encoded one at a time and each page's full-resolution bitmap is freed before the next
   (peak ≈ one page's pixels + the accumulated JPEG byte arrays, not all full-res bitmaps at once) — unit test on
   `encodePdfPages` asserts at most one bitmap alive and all freed.
-- [x] A page budget (`MAX_PDF_PAGES`) and a byte budget (`MAX_PDF_BYTES`), both named constants; exceeding either
-  shows a clear notice instead of freezing — unit tests on the rejection paths.
+- [x] A byte budget (`MAX_PDF_BYTES`, a named constant); exceeding it shows a clear notice instead of freezing —
+  unit test on the rejection path. (No page-count cap: the engine's `slideFrames` already bounds the deck to
+  `MAX_SLIDES`, app-wide; a PDF-specific "too many slides" error would need an engine truncated flag — deferred.)
 - [x] A cancellable modal progress dialog shows "page N of M"; Cancel (or Esc) frees everything and downloads
-  nothing — e2e asserts no blob is created and a cancelled notice is shown.
+  nothing — e2e asserts no blob is created and a cancelled notice is shown; a throw during setup leaves no stuck
+  in-flight guard (e2e).
 - [x] `makePdf` output is byte-identical for an in-budget deck (unit test compares the default and the `maxBytes`
   calls); the PDF the menu produces for a normal deck is unchanged.
 - [x] No engine file changed; licence markers intact.
-- [x] `npm test` 141 and `npm run test:e2e` 65 pass; Semgrep p/default clean; record/guard/githooks scripts pass;
+- [x] `npm test` 141 and `npm run test:e2e` 67 pass; Semgrep p/default clean; record/guard/githooks scripts pass;
   portable build OK.
 
 ## Plan
 1. `docs: plan P35` (this file).
-2. `js/pdf.js`: add `MAX_PDF_PAGES`, `MAX_PDF_BYTES`, the optional `maxBytes` guard in `makePdf` (default
-   `Infinity`), and `encodePdfPages` (DI: `renderPage`, `decode`, `onProgress`, `shouldCancel`, `yieldTo`).
+2. `js/pdf.js`: add `MAX_PDF_BYTES`, the optional `maxBytes` guard in `makePdf` (default `Infinity`), and
+   `encodePdfPages` (DI: `renderPage`, `decode`, `onProgress`, `shouldCancel`, `yieldTo`).
 3. `js/app.js`: rewire the PDF handler to use `encodePdfPages` + the progress dialog + cancel; `index.html` and
    `css/styles.css` for the dialog; `js/i18n.js` for the strings.
 4. Tests (unit + e2e), then verify (`npm test`, `npm run test:e2e`, Semgrep, record/guard/githooks, portable
@@ -83,8 +86,9 @@ THREAT_MODEL entry point; the DoS row's existing "at most 500 slides" bound is r
 ## Risks and open questions
 - `MAX_PDF_BYTES` (128 MiB of JPEG bytes) could reject a genuinely huge deck of photo-dense slides. Mitigated by a
   clear message telling the user to export fewer frames or split the drawing; 500 ordinary diagram slides stay
-  well within it. The page cap equals the engine's `MAX_SLIDES`, so in practice the byte budget is the binding
-  guard; the page cap is kept as a self-contained, independently testable ceiling in `pdf.js`.
+  well within it. The byte budget is the only budget here and it is site-computable; the page count is already
+  bounded by the engine's `MAX_SLIDES` (slideFrames), and a PDF-specific "too many slides" error is intentionally
+  not attempted site-side (it would be O(n²) or divergent) — it would need an engine truncated flag (deferred).
 
 ---
 
@@ -92,23 +96,24 @@ THREAT_MODEL entry point; the DoS row's existing "at most 500 slides" bound is r
 - **What was done:** In three commits (plan, feature, close). All changes are **site** code; no engine file
   (`js/scene.js`, `js/editor.js`, `js/render.js`, `js/stroke.js`, `css/sketch.css`) was touched, so Snowlog is
   unaffected.
-  - `js/pdf.js`: added `encodePdfPages(frames, { renderPage, decode, onProgress, shouldCancel, yieldTo, maxPages,
-    maxBytes })` — a DOM-free, dependency-injected orchestrator that renders/encodes slides **one at a time** and
-    frees each page's full-resolution bitmap (`bmp.close()`) in a `finally` before the next is rendered, so peak
-    memory is ≈ one page's pixels + the accumulated (small) JPEG byte arrays, never all full-resolution bitmaps at
-    once. It enforces the page and byte budgets (named constants `MAX_PDF_PAGES` = 500 = the engine's `MAX_SLIDES`,
-    `MAX_PDF_BYTES` = 128 MiB of JPEG), reports progress, is cancellable between pages (throws `cancelled`) and
-    yields to the event loop between pages via the injected `yieldTo`. Errors carry a `.code`
-    (`too_many_pages`, `too_big`, `cancelled`, `render_failed`). `makePdf` is kept **byte-identical** for in-budget
-    decks, with a defensive optional `maxBytes` (default `Infinity`) that throws `too_big` before any buffer is
-    built.
+  - `js/pdf.js`: added `encodePdfPages(frames, { renderPage, decode, onProgress, shouldCancel, yieldTo, maxBytes })`
+    — a DOM-free, dependency-injected orchestrator that renders/encodes slides **one at a time** and frees each
+    page's full-resolution bitmap (`bmp.close()`) in a `finally` before the next is rendered, so peak memory is ≈
+    one page's pixels + the accumulated (small) JPEG byte arrays, never all full-resolution bitmaps at once. It
+    enforces the byte budget (named constant `MAX_PDF_BYTES` = 128 MiB of JPEG), reports progress, is cancellable
+    between pages (throws `cancelled`) and yields to the event loop between pages via the injected `yieldTo`.
+    Errors carry a `.code` (`too_big`, `cancelled`, `render_failed`, `no_pages`). `makePdf` is kept
+    **byte-identical** for in-budget decks, with a defensive optional `maxBytes` (default `Infinity`) that throws
+    `too_big` before any buffer is built.
   - `js/app.js`: the PDF button drives `encodePdfPages` with the real browser encoders (`toImageBlob` +
     `createImageBitmap`), shows a small modal progress dialog ("Making the PDF…", "Page N of M…", a bar) with a
     Cancel button (Esc cancels too), yields via `requestAnimationFrame` between pages so the UI stays responsive
     and the cancel acts, frees the accumulated pages (`pages = null`) on every exit, and maps the error codes to
-    clear notices; `makePdf` is passed `MAX_PDF_BYTES` as a second line of defence.
+    clear notices; `makePdf` is passed `MAX_PDF_BYTES` as a second line of defence. A per-run cancellation token
+    and a single-in-flight guard (`pdfRun`) sit inside a `try/finally` that covers all setup, so a throw during
+    setup never strands the guard.
   - `index.html` + `css/styles.css`: the progress dialog, reusing the `.td-dialog`/`.td-actions` patterns
-    (accessible `aria-live` progress text, a Cancel button, Esc). `js/i18n.js`: the five new strings in all eight
+    (accessible `aria-live` progress text, a Cancel button, Esc). `js/i18n.js`: the new strings in all eight
     languages (site file — Snowlog passes its own `t`).
 - **How peak memory is now bounded (honestly):** before, every slide was rendered to a full-resolution
   `ImageBitmap`, its JPEG bytes kept, and up to 500 pages accumulated before `makePdf` copied the whole buffer — a
@@ -116,36 +121,48 @@ THREAT_MODEL entry point; the DoS row's existing "at most 500 slides" bound is r
   bytes taken, and its full-resolution bitmap freed (`bmp.close()`) before the next page is rendered; the render
   loop is strictly sequential and single-in-flight, so **at most one render canvas and one ImageBitmap exist at a
   time**. Peak memory is therefore ≈ one render canvas + one ImageBitmap + the accumulated JPEG byte arrays
-  (bounded by `MAX_PDF_BYTES`), plus the transient copy `makePdf` makes while concatenating. The page count is
-  bounded by `MAX_PDF_PAGES`, checked against the drawing's TRUE page count (not the already-capped slide array),
-  so an over-budget deck errors instead of silently dropping pages. Caveat: the per-page render canvas lives inside
-  the engine's `toImageBlob` and is only GC-reclaimed, not explicitly freed — bounding it to one-at-a-time is the
-  guarantee site code can give; explicit disposal is a deferred engine follow-up (see *Out*).
-- **Review (Codex adversarial pass):** the reviewers passed P35, but the adversarial pass found three real bugs
-  (two HIGH), fixed in a follow-up commit, all site-side: (1) the page budget was checked against the engine's
-  already-capped slide array, so a 501-frame deck silently exported 500 pages — now the budget is checked against
-  the drawing's TRUE page count (`pdfPageCount`, passed as `encodePdfPages`'s `totalPages`); (2) Esc didn't
-  `preventDefault` and cancellation was a shared boolean, so Esc closed the modal mid-render and a second export
-  could reset it — now `preventDefault` keeps the modal up until the in-flight page settles, each run has its own
-  cancellation token, and a re-entry guard blocks a second export; (3) the per-page render canvas is only
-  GC-reclaimed (it lives in the engine) — the loop is strictly sequential and single-in-flight so at most one
-  exists at a time, with explicit disposal recorded as a deferred engine follow-up.
-- **How it was tested:** `npm test` 142 (+5: `makePdf` byte-identical within a byte budget and rejects past it;
-  `encodePdfPages` renders one page at a time, at most one bitmap alive and all freed; the page/byte budget
-  rejection paths; the page budget checked against the true count — 501 errors before rendering, 500 proceeds;
-  cancel between pages frees the bitmap). `npm run test:e2e` 67 in Chrome (+3: the progress dialog is cancellable
-  and downloads nothing; Esc keeps the modal up until the in-flight render settles then a fresh export works; a
-  501-page drawing errors with the "split the drawing" notice and downloads nothing; the existing "PDF from the
-  menu" test stays green with the new dialog and per-page yield). Semgrep p/default clean on js/pdf.js, js/app.js,
-  js/i18n.js (0 findings); `scripts/check-records.sh` (STATE within 150) and the check-records, guard and githooks
-  self-tests pass; portable build OK (545 KB, 12 modules). No engine file changed; licence markers intact.
+  (bounded by `MAX_PDF_BYTES` = 128 MiB), plus the transient copy `makePdf` makes while concatenating. Caveats,
+  stated honestly: (a) the per-page render canvas lives inside the engine's `toImageBlob` and is only GC-reclaimed,
+  not explicitly freed — bounding it to one-at-a-time is the guarantee site code can give; explicit disposal is a
+  deferred engine follow-up. (b) There is no PDF page-count error: a drawing with more than `MAX_SLIDES` (500)
+  top-level frames exports its first 500 — the engine's pre-existing, app-wide slide cap (`slideFrames`, identical
+  to presentation mode), **not a P35 regression**. A proper "refuse / notify when the drawing has more slides than
+  fit" needs the engine to expose a truncated flag from `slideFrames`; that is a deferred engine follow-up (see
+  *Out*).
+- **Review (two Codex adversarial passes):** the reviewers passed P35; the adversarial passes found, and this
+  phase fixed, the following — all site-side:
+  - *Cancellation / concurrency (HIGH):* Esc didn't `preventDefault` and cancellation was a shared boolean, so Esc
+    closed the modal mid-render and a second export could reset the flag. Fixed: `preventDefault` keeps the modal up
+    until the in-flight page settles, each run has its own cancellation token, and a re-entry guard blocks a second
+    export.
+  - *Re-entry guard on a setup throw (MED):* a synchronous throw during setup (e.g. a `showModal`
+    `InvalidStateError`) could strand the in-flight guard. Fixed: the `try/finally` starts immediately after
+    `pdfRun = run` (covering slide discovery, progress setup, `rememberOpener`, `showModal`), an `opened` flag
+    gates closing the dialog, and `finally` clears the guard only when `pdfRun === run`, so a later export works.
+  - *Page-count error — tried, then reverted:* review 1 added a site-side true-page-count check
+    (`pdfPageCount`/`totalPages`) to error on >500 slides. Review 2 showed that was a regression: recomputing the
+    engine's slide count site-side is O(n²) (an ~11.5 s freeze on 20k frames — reintroducing the DoS) or divergent
+    from what the renderer produces. Reverted entirely; export renders exactly the ≤500 slides `slideFrames`
+    returns. The honest fix needs an engine truncated flag (deferred).
+  - *Render-canvas disposal (MED):* the per-page render canvas is engine-internal and only GC-reclaimed; the loop
+    is strictly sequential and single-in-flight so at most one exists at a time (explicit disposal deferred to the
+    engine).
+- **How it was tested:** `npm test` 141 (`makePdf` byte-identical within a byte budget and rejects past it;
+  `encodePdfPages` renders one page at a time, at most one bitmap alive and all freed; the byte-budget + `no_pages`
+  rejections; cancel between pages frees the bitmap). `npm run test:e2e` 67 in Chrome (the progress dialog is
+  cancellable and downloads nothing; Esc keeps the modal up until the in-flight render settles then a fresh export
+  works and downloads; a throw during setup — `showModal` stubbed to throw for `#pdf-dialog` — leaves no stuck
+  guard so a later export succeeds; the existing "PDF from the menu" test stays green with the new dialog and
+  per-page yield). Semgrep p/default clean on js/pdf.js, js/app.js (0 findings); `scripts/check-records.sh` (STATE
+  within 150) and the check-records, guard and githooks self-tests pass; portable build OK (544 KB, 12 modules).
+  No engine file changed; licence markers intact.
 - **What was left out and why:** a worker/OffscreenCanvas renderer (would move rendering off the main thread but
   needs the engine's render path in a worker — a larger, engine-touching change; the per-page `requestAnimationFrame`
   yield keeps the tab responsive without it); explicit disposal of the engine's per-page render canvas (it lives in
   `js/render.js` — off-limits here — so it is bounded to one-at-a-time and GC-reclaimed rather than freed;
-  explicit disposal is a deferred bsketch engine follow-up). The page cap mirrors the engine's `MAX_SLIDES` and is
-  kept as a self-contained, independently testable ceiling in `pdf.js`; it is checked against the drawing's true
-  page count so an over-budget deck errors rather than being silently truncated.
+  deferred engine follow-up); a PDF page-count error (a drawing over `MAX_SLIDES` exports its first 500 like
+  presentation mode — site-side recomputation is a DoS or divergent, so refusing/notifying needs an engine
+  truncated flag; deferred engine follow-up).
 - **Lessons learned:** the audit's "accumulates up to 500 full-res JPEG pages" was two problems — the already-freed
   per-page bitmap was fine, but the unbounded accumulation of JPEG bytes plus `makePdf`'s single big copy was not,
   and there was no cancel or progress. Keeping `makePdf` pure and byte-identical and putting the budget + DOM-free

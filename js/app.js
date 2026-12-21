@@ -4,7 +4,7 @@
 // The drawings are kept in this browser (IndexedDB, see store.js) so they are not lost when the tab closes.
 
 import { createEditor } from './editor.js';
-import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, inFrame, MAX_FILE_BYTES } from './scene.js';
+import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, MAX_FILE_BYTES } from './scene.js';
 import { makePdf, encodePdfPages, MAX_PDF_BYTES } from './pdf.js';
 import { toSvgString, toPngBlob, toImageBlob } from './render.js';
 import { loadPrefs, savePrefs, BACKGROUNDS } from './prefs.js';
@@ -458,34 +458,29 @@ pdfDialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (pdfRun) 
 pdfDialog.addEventListener('close', () => restoreOpener(pdfDialog));
 // Yield between pages so the dialog repaints and the Cancel/Esc is handled before the next page is rendered.
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-// The drawing's TRUE number of PDF pages — one per top-level frame (a frame not inside another), or the whole
-// drawing (1) when there are none — computed BEFORE the engine's slideFrames() caps it at MAX_SLIDES. Mirrors
-// slideFrames' definition of a slide, so a drawing with more pages than the budget is reported rather than
-// silently truncated to the first MAX_PDF_PAGES.
-function pdfPageCount(elements) {
-  const frames = elements.filter((e) => e.type === 'frame');
-  if (!frames.length) return 1;
-  const top = frames.filter((f) => !frames.some((g) => g !== f && inFrame([f], g).length));
-  return top.length || 1;
-}
 
+// A drawing with more than MAX_SLIDES (500) top-level frames exports its first 500 — the engine's existing,
+// app-wide slide cap (slideFrames; presentation mode caps the same way), not something PDF export errors on. The
+// binding, site-computable guard here is memory: MAX_PDF_BYTES (the accumulated-JPEG budget). A proper "refuse /
+// notify when the drawing has more slides than fit" would need the engine to expose a truncated flag from
+// slideFrames — a deferred engine follow-up.
 $('pdf').addEventListener('click', async () => {
   if (pdfRun) return; // an export is already in flight: don't start a second one (re-entry guard)
   const scene = editor.getScene();
   if (!scene.elements.length) return notify(t('The drawing is empty.'));
   const run = { cancelled: false };
   pdfRun = run;
-  const frames = slideFrames(scene.elements); // the pages to render (already capped at MAX_SLIDES by the engine)
-  const realPages = pdfPageCount(scene.elements); // the true count, for the budget check (may exceed the cap)
-  pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: 1, m: frames.length });
-  pdfBar.max = frames.length;
-  pdfBar.value = 0;
-  rememberOpener(pdfDialog);
-  pdfDialog.showModal();
   let pages = null;
+  let opened = false; // whether showModal actually opened the dialog, so finally only closes one it opened
   try {
+    const frames = slideFrames(scene.elements); // the pages to render (already capped at MAX_SLIDES by the engine)
+    pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: 1, m: frames.length });
+    pdfBar.max = frames.length;
+    pdfBar.value = 0;
+    rememberOpener(pdfDialog);
+    pdfDialog.showModal();
+    opened = true;
     pages = await encodePdfPages(frames, {
-      totalPages: realPages, // check the budget against the real page count, not the already-capped frames array
       renderPage: (frame) => toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
         type: 'image/jpeg', quality: 0.9, scale: 2, hideFrames: true, background: true,
         ...(frame ? { box: bounds(frame), padding: 0 } : {}),
@@ -503,13 +498,12 @@ $('pdf').addEventListener('click', async () => {
   } catch (e) {
     const code = e && e.code;
     if (code === 'cancelled') notify(t('PDF export cancelled.'));
-    else if (code === 'too_many_pages') notify(fill(t('This drawing has more frames than a PDF export can hold ({max}). Export fewer frames or split the drawing.'), { max: e.max }));
     else if (code === 'too_big') notify(t('This drawing is too large to export as a PDF. Export fewer frames or split the drawing.'));
     else notify(t('This browser could not make the PDF.'));
   } finally {
     pages = null; // free the accumulated JPEG pages at once, whatever happened
-    pdfRun = null; // this run is done: a new export may start
-    if (pdfDialog.open) pdfDialog.close();
+    if (pdfRun === run) pdfRun = null; // only this run clears the guard, even if setup threw — so a later export works
+    if (opened && pdfDialog.open) pdfDialog.close();
   }
 });
 

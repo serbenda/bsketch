@@ -37,7 +37,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 
 ### Fixed
 - **Exporting a big drawing to PDF no longer freezes the tab**: the pages are made one at a time, a dialog shows
-  "page N of M" with a Cancel button, and a drawing with too many or too large pages now says so instead of
+  "page N of M" with a Cancel button, and a drawing whose pages would need too much memory now says so instead of
   hanging. A normal PDF is exactly the same as before ([P35](docs/phases/P35-pdf-export-memory.md)).
 - **A locked element now stays truly locked, however you reach it**: it is never moved, resized, rotated, bent,
   re-bound, restyled, re-grouped, reordered or deleted — including when it rides in through a selected group, when

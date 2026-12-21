@@ -13,11 +13,12 @@ Last updated: 2026-12-21
 - **Working branch:** `development`
 
 ## Current work
-- [P35](phases/P35-pdf-export-memory.md) done on `development` (not pushed): PDF export is now memory-bounded —
-  slides are rendered and encoded one at a time, each page's full-resolution bitmap freed before the next, under a
-  page/byte budget (`MAX_PDF_PAGES` 500, `MAX_PDF_BYTES` 128 MiB), with a cancellable "page N of M" dialog, so a
-  large deck can't freeze or OOM the tab. Site code only (`js/pdf.js`, `js/app.js`, `index.html`, `styles.css`,
-  `i18n.js`); no engine file changed; `makePdf` output byte-identical for in-budget decks.
+- [P35](phases/P35-pdf-export-memory.md) done on `development` (not pushed): PDF export is memory-bounded — slides
+  rendered/encoded one at a time, each full-resolution bitmap freed before the next, under the `MAX_PDF_BYTES`
+  (128 MiB) accumulated-JPEG budget, with a cancellable "page N of M" dialog, so a large deck can't freeze/OOM the
+  tab. Over `MAX_SLIDES` (500) frames it exports the first 500 (engine's pre-existing app-wide cap, like
+  presentation mode; a PDF "too many slides" notice needs an engine truncated flag — deferred). Site code only; no
+  engine file changed; `makePdf` byte-identical for in-budget decks.
 - [P34](phases/P34-scene-from-object.md) done on `development` (not pushed): `sceneFrom(obj)` is now a public
   additive export — a validated scene from an already-parsed object, the exact validation `parseScene` runs
   (`parseScene` = `JSON.parse` + `sceneFrom`, the single path). Lets Snowlog parse a drawing once on open instead
@@ -43,8 +44,9 @@ Last updated: 2026-12-21
 - [P35](phases/P35-pdf-export-memory.md): memory-bounded PDF export — `encodePdfPages` renders/encodes one page at
   a time and frees each full-resolution bitmap before the next, with a page/byte budget and a cancellable
   "page N of M" dialog; `makePdf` byte-identical for in-budget decks. Site only, no engine change. Codex
-  adversarial pass's 3 findings fixed (true page-count budget, per-run cancel + `preventDefault` + re-entry guard,
-  sequential single-in-flight render). `npm test` 142, e2e 67.
+  adversarial fixes: per-run cancel + `preventDefault` + a setup-safe re-entry guard; a site-side page-count error
+  was tried then reverted (O(n²)/divergent — needs an engine truncated flag, deferred); the byte budget is the
+  binding guard. `npm test` 141, e2e 67.
 - [P34](phases/P34-scene-from-object.md): `sceneFrom(obj)` exported — build a validated scene from an
   already-parsed object with `parseScene`'s exact validation, so an embedder avoids double-parsing. Additive
   export, zero behaviour drift. `npm test` 137, e2e 64.

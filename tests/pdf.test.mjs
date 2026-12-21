@@ -2,7 +2,7 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makePdf, encodePdfPages, MAX_PDF_PAGES, MAX_PDF_BYTES } from '../js/pdf.js';
+import { makePdf, encodePdfPages, MAX_PDF_BYTES } from '../js/pdf.js';
 import * as E from '../js/scene.js';
 
 const latin1 = (bytes) => Array.from(bytes, (b) => String.fromCharCode(b)).join('');
@@ -47,7 +47,7 @@ test('pdf: makePdf stays byte-identical within a byte budget and rejects past it
   assert.equal(err.code, 'too_big');
   assert.equal(err.bytes, 200);
   assert.equal(err.max, 150);
-  assert.ok(MAX_PDF_PAGES === 500 && MAX_PDF_BYTES === 128 * 1024 * 1024, 'the budget is exported as named constants');
+  assert.equal(MAX_PDF_BYTES, 128 * 1024 * 1024, 'the byte budget is exported as a named constant');
 });
 
 test('pdf: encodePdfPages renders one page at a time and frees each page before the next', async () => {
@@ -66,29 +66,10 @@ test('pdf: encodePdfPages renders one page at a time and frees each page before 
   assert.deepEqual(pages.map((p) => [p.width, p.height, p.jpeg.length]), [[11, 22, 1], [11, 22, 1], [11, 22, 1]]);
 });
 
-test('pdf: encodePdfPages enforces the page and byte budgets', async () => {
+test('pdf: encodePdfPages enforces the accumulated-JPEG byte budget and rejects an empty deck', async () => {
   const ok = { renderPage: async () => fakeBlob([1, 2, 3, 4, 5]), decode: async () => ({ width: 1, height: 1, close() {} }), yieldTo: async () => {} };
-  await assert.rejects(encodePdfPages([0, 1, 2], { ...ok, maxPages: 2 }), (e) => e.code === 'too_many_pages' && e.pages === 3 && e.max === 2);
   await assert.rejects(encodePdfPages([0, 1], { ...ok, maxBytes: 7 }), (e) => e.code === 'too_big');
   await assert.rejects(encodePdfPages([], ok), /no_pages/);
-});
-
-test('pdf: encodePdfPages checks the page budget against the true count, not the already-capped array', async () => {
-  let rendered = 0;
-  const ok = {
-    renderPage: async () => { rendered += 1; return fakeBlob([1]); },
-    decode: async () => ({ width: 1, height: 1, close() {} }),
-    yieldTo: async () => {},
-  };
-  // 501 real pages but the frames array was already capped to one: it must error BEFORE rendering anything,
-  // not silently export the capped subset.
-  await assert.rejects(encodePdfPages([0], { ...ok, totalPages: 501, maxPages: 500 }), (e) => e.code === 'too_many_pages' && e.pages === 501 && e.max === 500);
-  assert.equal(rendered, 0, 'an over-budget deck renders nothing');
-  // Exactly at the limit: within budget, proceeds.
-  rendered = 0;
-  const pages = await encodePdfPages([0, 1], { ...ok, totalPages: 500, maxPages: 500 });
-  assert.equal(pages.length, 2);
-  assert.equal(rendered, 2);
 });
 
 test('pdf: encodePdfPages cancels between pages and frees the bitmap', async () => {
