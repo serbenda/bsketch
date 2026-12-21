@@ -4,7 +4,7 @@
 // The drawings are kept in this browser (IndexedDB, see store.js) so they are not lost when the tab closes.
 
 import { createEditor } from './editor.js';
-import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, MAX_FILE_BYTES } from './scene.js';
+import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, inFrame, MAX_FILE_BYTES } from './scene.js';
 import { makePdf, encodePdfPages, MAX_PDF_BYTES } from './pdf.js';
 import { toSvgString, toPngBlob, toImageBlob } from './render.js';
 import { loadPrefs, savePrefs, BACKGROUNDS } from './prefs.js';
@@ -447,18 +447,36 @@ $('excalidraw').addEventListener('click', () => {
 const pdfDialog = $('pdf-dialog');
 const pdfProgress = $('pdf-progress');
 const pdfBar = $('pdf-bar');
-let pdfCancelled = false;
-$('pdf-cancel').addEventListener('click', () => { pdfCancelled = true; });
-pdfDialog.addEventListener('cancel', () => { pdfCancelled = true; }); // Esc
+// Per-run cancellation, not a shared boolean: each export gets its own token, so a later export can never undo an
+// earlier run's cancellation and a run only ever closes its own dialog. `pdfRun` also guards against re-entry.
+let pdfRun = null; // the active run's token, or null when idle
+$('pdf-cancel').addEventListener('click', () => { if (pdfRun) pdfRun.cancelled = true; });
+// Esc on the modal: keep it open (preventDefault) and cancel this run, so the dialog never closes out from under a
+// render still in flight — the run itself closes it once the in-flight page settles, and no second export can start
+// meanwhile (the modal stays up and pdfRun stays set).
+pdfDialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (pdfRun) pdfRun.cancelled = true; });
 pdfDialog.addEventListener('close', () => restoreOpener(pdfDialog));
-// Yield between pages so the dialog repaints and the Cancel click is handled before the next page is rendered.
+// Yield between pages so the dialog repaints and the Cancel/Esc is handled before the next page is rendered.
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+// The drawing's TRUE number of PDF pages — one per top-level frame (a frame not inside another), or the whole
+// drawing (1) when there are none — computed BEFORE the engine's slideFrames() caps it at MAX_SLIDES. Mirrors
+// slideFrames' definition of a slide, so a drawing with more pages than the budget is reported rather than
+// silently truncated to the first MAX_PDF_PAGES.
+function pdfPageCount(elements) {
+  const frames = elements.filter((e) => e.type === 'frame');
+  if (!frames.length) return 1;
+  const top = frames.filter((f) => !frames.some((g) => g !== f && inFrame([f], g).length));
+  return top.length || 1;
+}
 
 $('pdf').addEventListener('click', async () => {
+  if (pdfRun) return; // an export is already in flight: don't start a second one (re-entry guard)
   const scene = editor.getScene();
   if (!scene.elements.length) return notify(t('The drawing is empty.'));
-  const frames = slideFrames(scene.elements);
-  pdfCancelled = false;
+  const run = { cancelled: false };
+  pdfRun = run;
+  const frames = slideFrames(scene.elements); // the pages to render (already capped at MAX_SLIDES by the engine)
+  const realPages = pdfPageCount(scene.elements); // the true count, for the budget check (may exceed the cap)
   pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: 1, m: frames.length });
   pdfBar.max = frames.length;
   pdfBar.value = 0;
@@ -467,6 +485,7 @@ $('pdf').addEventListener('click', async () => {
   let pages = null;
   try {
     pages = await encodePdfPages(frames, {
+      totalPages: realPages, // check the budget against the real page count, not the already-capped frames array
       renderPage: (frame) => toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
         type: 'image/jpeg', quality: 0.9, scale: 2, hideFrames: true, background: true,
         ...(frame ? { box: bounds(frame), padding: 0 } : {}),
@@ -476,7 +495,7 @@ $('pdf').addEventListener('click', async () => {
         pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: done, m: total });
         pdfBar.value = done;
       },
-      shouldCancel: () => pdfCancelled,
+      shouldCancel: () => run.cancelled,
       yieldTo: nextFrame,
     });
     download(makePdf(pages, { title: fileName(), maxBytes: MAX_PDF_BYTES }), `${fileName()}.pdf`, 'application/pdf');
@@ -489,6 +508,7 @@ $('pdf').addEventListener('click', async () => {
     else notify(t('This browser could not make the PDF.'));
   } finally {
     pages = null; // free the accumulated JPEG pages at once, whatever happened
+    pdfRun = null; // this run is done: a new export may start
     if (pdfDialog.open) pdfDialog.close();
   }
 });

@@ -41,6 +41,10 @@ same PDF bytes for a deck that fits the budget.
 - A worker-based (off-main-thread) renderer. Would remove the remaining per-page main-thread cost, but needs the
   engine's render path in a worker (OffscreenCanvas) — a larger, engine-touching change; the yield between pages
   keeps the tab responsive in the meantime.
+- Explicit disposal of the per-page render canvas. The canvas lives inside the engine's `toImageBlob`
+  (`js/render.js`, off-limits here), so it can only be bounded, not freed, from site code: the render loop is
+  strictly sequential and single-in-flight, so at most one render canvas exists at a time and it is GC-reclaimed
+  between pages. Truly freeing it needs a bsketch engine follow-up — **deferred**.
 - Changing the PDF format or `makePdf`'s output for in-budget decks (hard constraint), and any engine file
   (`js/scene.js`, `js/editor.js`, `js/render.js`, `js/stroke.js`, `css/sketch.css`) — so Snowlog is untouched.
 - The existing export options' behaviour (`transparent`, `only-selection`): PDF already ignores them (it exports
@@ -106,23 +110,42 @@ THREAT_MODEL entry point; the DoS row's existing "at most 500 slides" bound is r
   - `index.html` + `css/styles.css`: the progress dialog, reusing the `.td-dialog`/`.td-actions` patterns
     (accessible `aria-live` progress text, a Cancel button, Esc). `js/i18n.js`: the five new strings in all eight
     languages (site file — Snowlog passes its own `t`).
-- **How peak memory is now bounded:** before, every slide was rendered to a full-resolution `ImageBitmap`, its
-  JPEG bytes kept, and up to 500 pages accumulated before `makePdf` copied the whole buffer — a large deck could
-  freeze or OOM the tab. Now each page is rendered, decoded only to read its pixel size, its JPEG bytes taken, and
-  its full-resolution bitmap freed before the next page is rendered; only the small JPEG byte arrays accumulate,
-  bounded by `MAX_PDF_BYTES` (and the page count by `MAX_PDF_PAGES`). Exceeding either shows a clear message
-  instead of hanging.
-- **How it was tested:** `npm test` 141 (+4: `makePdf` byte-identical within a byte budget and rejects past it;
+- **How peak memory is now bounded (honestly):** before, every slide was rendered to a full-resolution
+  `ImageBitmap`, its JPEG bytes kept, and up to 500 pages accumulated before `makePdf` copied the whole buffer — a
+  large deck could freeze or OOM the tab. Now each page is rendered, decoded only to read its pixel size, its JPEG
+  bytes taken, and its full-resolution bitmap freed (`bmp.close()`) before the next page is rendered; the render
+  loop is strictly sequential and single-in-flight, so **at most one render canvas and one ImageBitmap exist at a
+  time**. Peak memory is therefore ≈ one render canvas + one ImageBitmap + the accumulated JPEG byte arrays
+  (bounded by `MAX_PDF_BYTES`), plus the transient copy `makePdf` makes while concatenating. The page count is
+  bounded by `MAX_PDF_PAGES`, checked against the drawing's TRUE page count (not the already-capped slide array),
+  so an over-budget deck errors instead of silently dropping pages. Caveat: the per-page render canvas lives inside
+  the engine's `toImageBlob` and is only GC-reclaimed, not explicitly freed — bounding it to one-at-a-time is the
+  guarantee site code can give; explicit disposal is a deferred engine follow-up (see *Out*).
+- **Review (Codex adversarial pass):** the reviewers passed P35, but the adversarial pass found three real bugs
+  (two HIGH), fixed in a follow-up commit, all site-side: (1) the page budget was checked against the engine's
+  already-capped slide array, so a 501-frame deck silently exported 500 pages — now the budget is checked against
+  the drawing's TRUE page count (`pdfPageCount`, passed as `encodePdfPages`'s `totalPages`); (2) Esc didn't
+  `preventDefault` and cancellation was a shared boolean, so Esc closed the modal mid-render and a second export
+  could reset it — now `preventDefault` keeps the modal up until the in-flight page settles, each run has its own
+  cancellation token, and a re-entry guard blocks a second export; (3) the per-page render canvas is only
+  GC-reclaimed (it lives in the engine) — the loop is strictly sequential and single-in-flight so at most one
+  exists at a time, with explicit disposal recorded as a deferred engine follow-up.
+- **How it was tested:** `npm test` 142 (+5: `makePdf` byte-identical within a byte budget and rejects past it;
   `encodePdfPages` renders one page at a time, at most one bitmap alive and all freed; the page/byte budget
-  rejection paths; cancel between pages frees the bitmap). `npm run test:e2e` 65 in Chrome (+1: the progress dialog
-  is cancellable and a cancelled export downloads nothing; the existing "PDF from the menu" test stays green with
-  the new dialog and per-page yield). Semgrep p/default clean on js/pdf.js, js/app.js, js/i18n.js (0 findings);
-  `scripts/check-records.sh` (STATE within 150) and the check-records, guard and githooks self-tests pass;
-  portable build OK (542 KB, 12 modules). No engine file changed; licence markers intact.
+  rejection paths; the page budget checked against the true count — 501 errors before rendering, 500 proceeds;
+  cancel between pages frees the bitmap). `npm run test:e2e` 67 in Chrome (+3: the progress dialog is cancellable
+  and downloads nothing; Esc keeps the modal up until the in-flight render settles then a fresh export works; a
+  501-page drawing errors with the "split the drawing" notice and downloads nothing; the existing "PDF from the
+  menu" test stays green with the new dialog and per-page yield). Semgrep p/default clean on js/pdf.js, js/app.js,
+  js/i18n.js (0 findings); `scripts/check-records.sh` (STATE within 150) and the check-records, guard and githooks
+  self-tests pass; portable build OK (545 KB, 12 modules). No engine file changed; licence markers intact.
 - **What was left out and why:** a worker/OffscreenCanvas renderer (would move rendering off the main thread but
   needs the engine's render path in a worker — a larger, engine-touching change; the per-page `requestAnimationFrame`
-  yield keeps the tab responsive without it). The page cap mirrors the engine's `MAX_SLIDES` (so in practice the
-  byte budget is the binding guard) and is kept as a self-contained, independently testable ceiling in `pdf.js`.
+  yield keeps the tab responsive without it); explicit disposal of the engine's per-page render canvas (it lives in
+  `js/render.js` — off-limits here — so it is bounded to one-at-a-time and GC-reclaimed rather than freed;
+  explicit disposal is a deferred bsketch engine follow-up). The page cap mirrors the engine's `MAX_SLIDES` and is
+  kept as a self-contained, independently testable ceiling in `pdf.js`; it is checked against the drawing's true
+  page count so an over-budget deck errors rather than being silently truncated.
 - **Lessons learned:** the audit's "accumulates up to 500 full-res JPEG pages" was two problems — the already-freed
   per-page bitmap was fine, but the unbounded accumulation of JPEG bytes plus `makePdf`'s single big copy was not,
   and there was no cancel or progress. Keeping `makePdf` pure and byte-identical and putting the budget + DOM-free

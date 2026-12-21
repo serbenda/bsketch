@@ -96,13 +96,17 @@ export const MAX_PDF_BYTES = 128 * 1024 * 1024;
 //   shouldCancel()            truthy → stop now (between pages), free everything and throw `cancelled`
 //   yieldTo()                 awaited between pages so the UI can repaint and the cancel act (e.g. an rAF)
 //   maxPages / maxBytes       the budget; exceeding them throws `too_many_pages` / `too_big`
+//   totalPages                the drawing's TRUE page count for the page-budget check, when `frames` has already
+//                             been capped elsewhere (the caller passes the un-capped count so an over-budget deck
+//                             errors instead of silently exporting the capped subset); defaults to frames.length
 // Returns [{ jpeg: Uint8Array, width, height }] ready for makePdf. Throws an Error with a `.code`.
 export async function encodePdfPages(frames, {
-  renderPage, decode, onProgress, shouldCancel, yieldTo, maxPages = MAX_PDF_PAGES, maxBytes = MAX_PDF_BYTES,
+  renderPage, decode, onProgress, shouldCancel, yieldTo, maxPages = MAX_PDF_PAGES, maxBytes = MAX_PDF_BYTES, totalPages,
 } = {}) {
   const n = frames.length;
   if (!n) throw new Error('no_pages');
-  if (n > maxPages) throw pdfError('too_many_pages', { pages: n, max: maxPages });
+  const budgetPages = totalPages ?? n;
+  if (budgetPages > maxPages) throw pdfError('too_many_pages', { pages: budgetPages, max: maxPages });
   const pages = [];
   let bytes = 0;
   for (let i = 0; i < n; i++) {

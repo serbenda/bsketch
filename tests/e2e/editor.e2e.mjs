@@ -1276,6 +1276,63 @@ test('PDF export: the progress dialog can be cancelled, and nothing is downloade
   }
 });
 
+test('PDF export: Esc keeps the modal up until the in-flight render settles, then a new export works', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf(() => setTimeout(cb, 200));');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('document.getElementById("pdf-dialog").open');
+    await page.press('Escape');
+    // preventDefault on the dialog's cancel keeps the modal open while a render is still awaiting, so Esc can't
+    // close it out from under the run (which is why no second export can slip in and reset the cancellation).
+    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), true, 'Esc does not close the modal mid-render');
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'the cancelled run downloaded nothing');
+    assert.match(await page.eval('document.getElementById("status").textContent'), /cancel/i);
+    // The run cleared its in-flight guard, so a fresh export works and downloads (no stuck state, no double-close).
+    await page.eval('window.__blobs = [];');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('window.__blobs.length === 1', 20000);
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('PDF export: a drawing with more pages than the budget errors instead of silently dropping pages', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    // Open a drawing with 501 top-level frames (one page each) — one more than the 500-page budget.
+    await page.eval(`(() => {
+      const els = [];
+      for (let i = 0; i < 501; i++) els.push({ id: 'f' + i, type: 'frame', x: (i % 20) * 360, y: Math.floor(i / 20) * 260, w: 300, h: 200, seed: i + 1 });
+      window.__file = new File([JSON.stringify({ type: 'sketch', version: 1, background: '#ffffff', elements: els })], 'toomany.sketch');
+      const dt = new DataTransfer(); dt.items.add(window.__file);
+      const f = document.getElementById('file'); f.files = dt.files; f.dispatchEvent(new Event('change'));
+    })()`);
+    await page.waitFor('/toomany\\.sketch/.test(document.getElementById("status").textContent) && !document.getElementById("canvas").inert', 20000);
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; };');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('/split the drawing/.test(document.getElementById("status").textContent)', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'an over-budget drawing exports nothing');
+    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), false, 'the dialog is closed again');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('elbow arrows go around the shapes in the way, and follow when they move', { skip }, async () => {
   const page = await browser.newPage();
   try {

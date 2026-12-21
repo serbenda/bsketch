@@ -42,8 +42,9 @@ Last updated: 2026-12-21
 ## Recently done
 - [P35](phases/P35-pdf-export-memory.md): memory-bounded PDF export — `encodePdfPages` renders/encodes one page at
   a time and frees each full-resolution bitmap before the next, with a page/byte budget and a cancellable
-  "page N of M" dialog; `makePdf` byte-identical for in-budget decks. Site only, no engine change.
-  `npm test` 141, e2e 65.
+  "page N of M" dialog; `makePdf` byte-identical for in-budget decks. Site only, no engine change. Codex
+  adversarial pass's 3 findings fixed (true page-count budget, per-run cancel + `preventDefault` + re-entry guard,
+  sequential single-in-flight render). `npm test` 142, e2e 67.
 - [P34](phases/P34-scene-from-object.md): `sceneFrom(obj)` exported — build a validated scene from an
   already-parsed object with `parseScene`'s exact validation, so an embedder avoids double-parsing. Additive
   export, zero behaviour drift. `npm test` 137, e2e 64.
