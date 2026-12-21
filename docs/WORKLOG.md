@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — Plan P34: `sceneFrom`, an object-accepting scene constructor for embedders
+- **Phase / issue:** P34
+- **What:** Docs only. Opened P34: wrote the phase file (Status in progress, 2026-12-21, owner approval recorded).
+  The approved approach is to make the engine's existing internal `sceneFrom(data)` a public additive export.
+  `sceneFrom` already does all of `parseScene`'s validation/cleaning on an already-parsed object and is already the
+  single validation path for both `parseScene` (which is `JSON.parse` + `sceneFrom`) and `parseLibrary`; this phase
+  only exports and documents it, adds an equality test, and does not touch Snowlog.
+- **Why:** Snowlog parses a drawing's JSON twice on open — once itself to report what opening cut, once inside the
+  engine (`parseScene` only takes text) — the double parse P29 noted. A public `sceneFrom(obj)` lets it parse once
+  while keeping identical validation. The owner asked to keep working the backlog; recording the plan before code
+  is the project's order of work.
+- **Rejected:** A second `parseScene` that returns the parsed data too (leaks a parsing concern into the save
+  path); an options argument on `sceneFrom` (none is needed to produce the same scene, and `parseScene` has none —
+  mirroring it exactly is what guarantees zero drift; a later option would itself be additive). Making opening
+  throw `over_limits` (the brief's wording, but it would change `parseScene`'s frozen behaviour — opening cuts to
+  the limits silently; only `serializeScene` refuses an over-limit scene).
+- **Files:** docs/phases/P34-scene-from-object.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; code and suites unchanged since P33 (`npm test` 136, `npm run test:e2e` 64).
+- **Pending:** export `sceneFrom`, the equality unit test, the ARCHITECTURE bullet; verify and close.
+
 ## 2026-12-19 — Fix enforceLock: relative z-order anchoring, unlock a directly-locked bound text (confirmation pass)
 - **Phase / issue:** P33
 - **What:** (engine) Two MEDIUM bugs the Codex confirmation pass found in the new z-order/lock logic, fixed with
