@@ -220,6 +220,14 @@
       </tbody>
     </table>
   </dialog>
+  <dialog id="pdf-dialog" class="td-dialog pdf-dialog" aria-labelledby="pdf-dialog-title">
+    <h2 id="pdf-dialog-title">Making the PDF…</h2>
+    <p id="pdf-progress" class="td-help" aria-live="polite"></p>
+    <progress id="pdf-bar" max="100" value="0"></progress>
+    <div class="td-actions">
+      <button type="button" id="pdf-cancel" class="drawer-item">Cancel</button>
+    </div>
+  </dialog>
   <main id="canvas" class="board" aria-label="Whiteboard"></main>
   <p id="status" class="status" aria-live="polite"></p>
   <input type="file" id="file" accept=".sketch,.excalidraw,.json,application/json" hidden>

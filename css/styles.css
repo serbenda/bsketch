@@ -577,6 +577,17 @@ fieldset.drawer-section legend {
   overflow: auto;
 }
 
+/* PDF export: a small progress dialog. Pages are rendered one at a time, so it shows "page N of M" and a Cancel. */
+.pdf-dialog {
+  width: min(22rem, 100vw - 2rem);
+}
+
+.pdf-dialog progress {
+  width: 100%;
+  margin-top: 0.4rem;
+  accent-color: var(--accent);
+}
+
 .help-head {
   display: flex;
   align-items: center;

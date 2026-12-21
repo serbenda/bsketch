@@ -5,7 +5,7 @@
 
 import { createEditor } from './editor.js';
 import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, MAX_FILE_BYTES } from './scene.js';
-import { makePdf } from './pdf.js';
+import { makePdf, encodePdfPages, MAX_PDF_BYTES } from './pdf.js';
 import { toSvgString, toPngBlob, toImageBlob } from './render.js';
 import { loadPrefs, savePrefs, BACKGROUNDS } from './prefs.js';
 import { pickLang, translator, fill } from './i18n.js';
@@ -441,26 +441,55 @@ $('excalidraw').addEventListener('click', () => {
   notify(t('Downloaded. You can open it in Excalidraw, or again here with "Open…".'));
 });
 
-// PDF: one page per frame (as in presentation mode), or the whole drawing on one page.
+// PDF: one page per frame (as in presentation mode), or the whole drawing on one page. Pages are rendered and
+// encoded one at a time (encodePdfPages), each page's full-resolution bitmap freed before the next, so a large
+// deck can't freeze or exhaust the tab; a modal dialog shows "page N of M" and lets the user cancel.
+const pdfDialog = $('pdf-dialog');
+const pdfProgress = $('pdf-progress');
+const pdfBar = $('pdf-bar');
+let pdfCancelled = false;
+$('pdf-cancel').addEventListener('click', () => { pdfCancelled = true; });
+pdfDialog.addEventListener('cancel', () => { pdfCancelled = true; }); // Esc
+pdfDialog.addEventListener('close', () => restoreOpener(pdfDialog));
+// Yield between pages so the dialog repaints and the Cancel click is handled before the next page is rendered.
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
 $('pdf').addEventListener('click', async () => {
   const scene = editor.getScene();
   if (!scene.elements.length) return notify(t('The drawing is empty.'));
+  const frames = slideFrames(scene.elements);
+  pdfCancelled = false;
+  pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: 1, m: frames.length });
+  pdfBar.max = frames.length;
+  pdfBar.value = 0;
+  rememberOpener(pdfDialog);
+  pdfDialog.showModal();
+  let pages = null;
   try {
-    const pages = [];
-    for (const frame of slideFrames(scene.elements)) {
-      const blob = await toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
+    pages = await encodePdfPages(frames, {
+      renderPage: (frame) => toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
         type: 'image/jpeg', quality: 0.9, scale: 2, hideFrames: true, background: true,
         ...(frame ? { box: bounds(frame), padding: 0 } : {}),
-      });
-      if (!blob) throw new Error('jpeg');
-      const bmp = await createImageBitmap(blob);
-      pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: bmp.width, height: bmp.height });
-      bmp.close?.();
-    }
-    download(makePdf(pages, { title: fileName() }), `${fileName()}.pdf`, 'application/pdf');
+      }),
+      decode: (blob) => createImageBitmap(blob),
+      onProgress: (done, total) => {
+        pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: done, m: total });
+        pdfBar.value = done;
+      },
+      shouldCancel: () => pdfCancelled,
+      yieldTo: nextFrame,
+    });
+    download(makePdf(pages, { title: fileName(), maxBytes: MAX_PDF_BYTES }), `${fileName()}.pdf`, 'application/pdf');
     notify(fill(t('PDF made: {n} pages.'), { n: pages.length }));
-  } catch {
-    notify(t('This browser could not make the PDF.'));
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'cancelled') notify(t('PDF export cancelled.'));
+    else if (code === 'too_many_pages') notify(fill(t('This drawing has more frames than a PDF export can hold ({max}). Export fewer frames or split the drawing.'), { max: e.max }));
+    else if (code === 'too_big') notify(t('This drawing is too large to export as a PDF. Export fewer frames or split the drawing.'));
+    else notify(t('This browser could not make the PDF.'));
+  } finally {
+    pages = null; // free the accumulated JPEG pages at once, whatever happened
+    if (pdfDialog.open) pdfDialog.close();
   }
 });
 

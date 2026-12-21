@@ -16,6 +16,49 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P35: memory-bounded PDF export (one page at a time, a budget, cancel)
+- **Phase / issue:** P35
+- **What:** (site only — no engine file changed) Made PDF export unable to freeze or OOM the tab on a large deck.
+  `js/pdf.js`: added a DOM-free, dependency-injected `encodePdfPages(frames, { renderPage, decode, onProgress,
+  shouldCancel, yieldTo, maxPages, maxBytes })` that renders/encodes slides one at a time and frees each page's
+  full-resolution bitmap (`bmp.close()`) before the next is rendered, so peak memory is ≈ one page's pixels + the
+  accumulated (small) JPEG byte arrays, not all full-resolution bitmaps at once; it enforces the page and byte
+  budgets (named constants `MAX_PDF_PAGES` = 500 = the engine's `MAX_SLIDES`, `MAX_PDF_BYTES` = 128 MiB), reports
+  progress, is cancellable between pages and yields to the event loop between pages. `makePdf` kept byte-identical
+  for in-budget decks, with a defensive optional `maxBytes` (default `Infinity`) that throws `too_big` before any
+  buffer is built. `js/app.js`: the PDF button now drives `encodePdfPages` with the real browser encoders
+  (`toImageBlob` + `createImageBitmap`), shows a small modal progress dialog ("Making the PDF…", "Page N of M…", a
+  bar) with a Cancel button (Esc too), yields via `requestAnimationFrame` between pages so the UI stays responsive
+  and the cancel acts, frees the accumulated pages on failure/cancel, and maps the budget/cancel errors to clear
+  notices; `makePdf` is given `MAX_PDF_BYTES` as a second line of defence. `index.html` + `css/styles.css`: the
+  progress dialog, reusing the `.td-dialog`/`.td-actions` patterns (accessible `aria-live` text, Cancel, Esc).
+  `js/i18n.js`: the five new strings in all eight languages (site file; Snowlog passes its own `t`).
+- **Why:** the 2026-12-17-era audit flagged that PDF export accumulated up to 500 full-resolution JPEG pages and
+  then copied the whole buffer, so a large deck could freeze or exhaust the tab; it rendered every page before
+  showing any result and could not be cancelled. Bounding peak memory and letting the user cancel keeps the tab
+  alive on big decks while leaving a normal deck's output and flow unchanged.
+- **Rejected:** a worker/OffscreenCanvas renderer (would move rendering off the main thread but needs the engine's
+  render path in a worker — a larger, engine-touching change; the per-page yield keeps the tab responsive without
+  it); putting the budget inside `makePdf` as its only home (it needs the DOM for progress/cancel, and `makePdf`
+  must stay pure and byte-identical — so the budget lives in `encodePdfPages`/`app.js` and `makePdf` only keeps a
+  defensive `maxBytes` ceiling defaulting to `Infinity`); lowering `MAX_PDF_PAGES` below the engine's slide cap
+  (would reject valid decks — the byte budget is the binding memory guard, the page cap mirrors `MAX_SLIDES` and is
+  a self-contained, independently testable ceiling in `pdf.js`).
+- **Files:** js/pdf.js, js/app.js, index.html, css/styles.css, js/i18n.js, tests/pdf.test.mjs,
+  tests/e2e/editor.e2e.mjs, docs/phases/P35-pdf-export-memory.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md,
+  docs/THREAT_MODEL.md
+- **Commits:** `10d2bcc` (plan), this one (feature), and the close commit.
+- **Tested:** `npm test` 141 (+4: `makePdf` stays byte-identical within a byte budget and rejects past it;
+  `encodePdfPages` renders one page at a time and frees each page before the next — at most one bitmap alive, all
+  freed; the page/byte budget rejection paths; cancel between pages frees the bitmap). `npm run test:e2e` 65 in
+  Chrome (+1: the progress dialog is cancellable and a cancelled export downloads nothing; the existing
+  "PDF from the menu" test still green with the new dialog + per-page yield). Semgrep p/default clean on
+  js/pdf.js, js/app.js, js/i18n.js (0 findings); `scripts/check-records.sh` (STATE within 150), the
+  check-records, guard and githooks self-tests pass; portable build OK (542 KB, 12 modules). No engine file
+  (scene.js/editor.js/render.js/stroke.js/sketch.css) changed; licence markers intact; `makePdf` output
+  byte-identical for in-budget decks (unit-asserted).
+- **Pending:** the owner reviews and pushes; a worker-based renderer remains deferred (noted in the phase's *Out*).
+
 ## 2026-12-21 — P34: `sceneFrom`, an object-accepting scene constructor for embedders
 - **Phase / issue:** P34
 - **What:** (engine) Made the scene module's existing internal `sceneFrom(data)` a public additive export, with an

@@ -1252,6 +1252,30 @@ test('PDF from the menu: one page per frame, in reading order', { skip }, async 
   }
 });
 
+test('PDF export: the progress dialog can be cancelled, and nothing is downloaded', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    // Capture any download, and slow the per-page yield so there is time to click Cancel between pages.
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf(() => setTimeout(cb, 200));');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('document.getElementById("pdf-dialog").open');
+    await page.click('#pdf-cancel');
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'a cancelled export downloads nothing');
+    assert.match(await page.eval('document.getElementById("status").textContent'), /cancel/i);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('elbow arrows go around the shapes in the way, and follow when they move', { skip }, async () => {
   const page = await browser.newPage();
   try {
