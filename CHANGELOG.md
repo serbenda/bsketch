@@ -12,6 +12,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
   lost toast never leaves you thinking work was saved ([P31](docs/phases/P31-release-readiness.md)).
 - For embedders (Snowlog): the editor's UI can be localised by passing `createEditor` a translator function or an
   English→translation string map ([P31](docs/phases/P31-release-readiness.md)).
+- For embedders (Snowlog): `sceneFrom(obj)` builds a validated scene from an already-parsed object, with the exact
+  same validation as `parseScene` (which is now `JSON.parse` + `sceneFrom`), so an embedder that already parsed the
+  JSON can avoid parsing it twice ([P34](docs/phases/P34-scene-from-object.md)).
 - **A screen reader can now inspect and navigate the drawing**: an off-screen, labelled list of its elements —
   each named by its type, its text and its frame or group — kept in sync with the drawing and the selection, with
   the arrow keys moving through it and moving the selection to the element you reach
