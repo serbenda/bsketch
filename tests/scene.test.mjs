@@ -829,6 +829,83 @@ test('hostile files: elbow arrows by the thousand, a library repeating one pictu
   assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(toSvgString({ ...E.emptyScene(), elements: [{ ...txt.elements[0], text: 'p\u0002q' }] })), 'the SVG is well-formed');
 });
 
+test('sceneFrom builds the same validated scene as parseScene, from an object, without re-parsing', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  // Every element carries an explicit id and seed, so no newId()/newSeed() fires and the two paths are comparable.
+  const normal = {
+    type: 'sketch', version: 1, background: '#e7f5ff',
+    elements: [
+      { id: 'a', type: 'rectangle', x: '10', y: 5, w: 50, h: 20, seed: 11, stroke: 'red" onload="x', width: 9999, fill: '#a5d8ff', fillStyle: 'solid', rounded: true },
+      { id: 'b', type: 'text', x: 0, y: 40, seed: 12, text: 'hello\nworld', font: 'code' },
+      { id: 'c', type: 'script', x: 0, seed: 13 }, // unknown type → dropped
+      { id: 'd', type: 'line', x: 0, y: 0, seed: 14, points: [] }, // no points → dropped
+      null,
+    ],
+  };
+  const withFramesPics = {
+    type: 'sketch', version: 1, background: '#ffffff',
+    elements: [
+      { id: 'frm', type: 'frame', x: -20, y: -40, w: 400, h: 300, seed: 21, name: '  Login\n screen  ', notes: '  note\r\nhere  ' },
+      { id: 'box', type: 'rectangle', x: 0, y: 0, w: 120, h: 80, seed: 22, angle: 0.5, group: 'g1' },
+      { id: 'lbl', type: 'text', x: 0, y: 0, seed: 23, text: 'Hi', containerId: 'box', align: 'center' },
+      { id: 'pic', type: 'image', x: 0, y: 120, w: 50, h: 50, seed: 24, fileId: 'f1' },
+      { id: 'arr', type: 'arrow', x: 200, y: 0, seed: 25, points: [{ x: 0, y: 0 }, { x: 50, y: 0 }], startId: 'box', heads: 'both' },
+    ],
+    files: { f1: png, unused: png },
+  };
+  const excalidraw = {
+    type: 'excalidraw', version: 2, appState: { viewBackgroundColor: '#fffce8' },
+    elements: [
+      { id: 'r', type: 'rectangle', x: 0, y: 0, width: 100, height: 40, seed: 5, strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1, opacity: 80, groupIds: ['in', 'out'] },
+      { id: 't', type: 'text', x: 0, y: 0, width: 40, height: 20, seed: 6, text: 'Bo\nx', originalText: 'Box', containerId: 'r', fontSize: 20, opacity: 100 },
+    ],
+    files: { abc: { mimeType: 'image/png', dataURL: png } },
+  };
+  // Hostile / over-limit: prototype-named file keys (own properties, as JSON.parse makes them), an over-long text,
+  // too many points, and more than MAX_ELEMENTS elements. Built from JSON so "__proto__"/"constructor" are own keys.
+  const hostile = JSON.parse(JSON.stringify({
+    type: 'sketch', version: 1,
+    elements: [
+      { id: 'p1', type: 'rectangle', x: 0, y: 0, w: 10, h: 10, seed: 31, angle: 'x', group: { a: 1 } },
+      { id: 'p2', type: 'image', x: 0, y: 0, w: 5, h: 5, seed: 32, fileId: 'gone' },
+      { id: 'p3', type: 'text', x: 0, y: 0, seed: 33, text: 'z'.repeat(E.MAX_TEXT + 50) },
+      { id: 'p4', type: 'line', x: 0, y: 0, seed: 34, points: Array.from({ length: E.MAX_POINTS + 20 }, (_, i) => ({ x: i, y: 0 })) },
+      ...Array.from({ length: E.MAX_ELEMENTS + 5 }, (_, i) => ({ id: `e${i}`, type: 'rectangle', x: 0, y: 0, w: 1, h: 1, seed: (i % 1000) + 1 })),
+    ],
+  }));
+  hostile.files = JSON.parse(`{"__proto__":${JSON.stringify(png)},"constructor":${JSON.stringify(png)}}`);
+
+  for (const obj of [normal, withFramesPics, excalidraw, hostile]) {
+    const fromObj = E.sceneFrom(obj);
+    const fromText = E.parseScene(JSON.stringify(obj));
+    assert.deepEqual(fromObj, fromText, `same scene for ${obj.type}`);
+    // Opening cuts to the limits instead of throwing, so the scene it returns serializes without over_limits.
+    assert.doesNotThrow(() => E.serializeScene(fromObj));
+  }
+  assert.ok(E.sceneFrom(hostile).elements.length <= E.MAX_ELEMENTS, 'more than MAX_ELEMENTS are cut');
+  assert.equal(({}).polluted, undefined, 'prototype-named keys in the object polluted nothing');
+
+  // Duplicate ids: handled the same by both paths (the first keeps its id, later ones get fresh unique ones). The
+  // regenerated ids are non-deterministic, so compare the shape, not the objects.
+  const dup = { type: 'sketch', version: 1, elements: [
+    { id: 'x', type: 'rectangle', x: 0, y: 0, w: 5, h: 5, seed: 1 },
+    { id: 'x', type: 'ellipse', x: 0, y: 0, w: 5, h: 5, seed: 2 },
+  ] };
+  const d1 = E.sceneFrom(dup);
+  const d2 = E.parseScene(JSON.stringify(dup));
+  assert.deepEqual([d1.elements.length, d2.elements.length], [2, 2]);
+  assert.equal(new Set(d1.elements.map((e) => e.id)).size, 2, 'sceneFrom gives the duplicate a fresh id');
+  assert.equal(d1.elements[0].id, 'x', 'the first keeps its id');
+
+  // parseScene is exactly JSON.parse + sceneFrom.
+  const scene = E.parseScene(E.serializeScene({ ...E.emptyScene(), elements: [{ ...E.createElement('ellipse', 0, 0), id: 'z', w: 20, h: 20 }] }));
+  assert.deepEqual(E.sceneFrom(JSON.parse(E.serializeScene(scene))), scene);
+  assert.throws(() => E.sceneFrom({ type: 'nope' }), /bad_file/, 'a non-scene object throws bad_file');
+  assert.throws(() => E.sceneFrom(null), /bad_file/);
+  // The serializeScene over_limits contract is intact (opening cuts; writing refuses).
+  assert.throws(() => E.serializeScene({ ...E.emptyScene(), elements: [{ ...E.createElement('line', 0, 0), points: Array.from({ length: E.MAX_POINTS + 1 }, () => ({ x: 0, y: 0 })) }] }), /over_limits/);
+});
+
 test('Chinese and Japanese text inside a shape wraps between characters, and Latin words stay whole', () => {
   // A measurer like a browser's: Chinese and Japanese characters as wide as the font size, Latin letters half.
   E.setTextMeasurer((t, fs) => [...t].reduce((n, c) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(c) ? fs : fs / 2), 0));

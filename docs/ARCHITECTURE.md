@@ -48,6 +48,15 @@ flowchart LR
   the format's limits, so it must be caught like a failed save; `mergeScenes` never returns such a scene from two
   that fit: when their union would pass a limit it returns mine alone, `conflict: true` and `limit`, and the
   other version is kept apart like any conflict.
+  - **Building a scene without re-parsing:** `parseScene(text)` is `JSON.parse(text)` followed by `sceneFrom(obj)`;
+    `sceneFrom` is the single validation path (both `parseScene` and `parseLibrary` go through it) and is exported,
+    so an embedder that has already parsed the JSON (for its own needs, e.g. to report what opening cut) can call
+    `sceneFrom(obj)` directly and avoid parsing twice. It runs the exact same validation and limit-cutting as
+    `parseScene` — same `cleanElement`/`cleanFiles`, element/point/text/picture caps, prototype-key guards, unique
+    ids and the `.excalidraw` branch — and treats the object as untrusted just as parsed text is. Like
+    `parseScene` it never throws for an over-limit object (opening cuts to the limits and returns a within-limit
+    scene); only `serializeScene` refuses an over-limit scene. It throws `bad_file` for an object that is not a
+    `sketch` or `.excalidraw` drawing.
   - **Localising the editor (i18n seam):** `createEditor(container, { … t })` takes an optional `t`, either a
     translator function `(english) => translated` or a plain string map `{ english: translated, … }`. The editor's
     UI strings (tool names, help text, status, screen-reader labels) are written in English in the code and passed

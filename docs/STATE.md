@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## Where we are
 - **Mode:** full
@@ -13,6 +13,11 @@ Last updated: 2026-12-19
 - **Working branch:** `development`
 
 ## Current work
+- [P34](phases/P34-scene-from-object.md) done on `development` (not pushed): `sceneFrom(obj)` is now a public
+  additive export — a validated scene from an already-parsed object, the exact validation `parseScene` runs
+  (`parseScene` = `JSON.parse` + `sceneFrom`, the single path). Lets Snowlog parse a drawing once on open instead
+  of twice (R-004, adopted on the next engine re-copy). Engine-only; `parseScene`/`serializeScene`/`mergeScenes`
+  contracts untouched.
 - [P33](phases/P33-enforce-element-lock.md) done on `development` (not pushed): the element lock is now a true
   editor-wide invariant — one central guard (`enforceLock`) at the mutation boundary freezes any effective-locked
   element (its own `locked`, or a bound text under a locked container), closing the binding-sync, leftover-handle
@@ -30,6 +35,9 @@ Last updated: 2026-12-19
   owner tries it on a tablet with a stylus before the release.
 
 ## Recently done
+- [P34](phases/P34-scene-from-object.md): `sceneFrom(obj)` exported — build a validated scene from an
+  already-parsed object with `parseScene`'s exact validation, so an embedder avoids double-parsing. Additive
+  export, zero behaviour drift. `npm test` 137, e2e 64.
 - [P33](phases/P33-enforce-element-lock.md): the element lock made a true invariant via one central guard
   (`enforceLock`), not scattered checks; a locked element is never moved, resized, rotated, bent, re-bound,
   restyled, re-grouped, reordered or deleted, however selected. Additive export. `npm test` 125, e2e 64.
@@ -111,8 +119,9 @@ Last updated: 2026-12-19
    editor is full-viewport.
 3. The larger audit follow-ups still deferred (P31's list, now that P32 did the accessible scene model): patch
    history, resized image insert, spatial hit-test, PDF streaming, i18n code-splitting, import truncation report.
-4. Snowlog inherits P33's `enforceLock` on the next engine re-copy (R-004): a new export + a DOM-free guard in
-   editor.js, no contract or API change, so no embedder change is needed.
+4. Snowlog inherits P33's `enforceLock` and P34's `sceneFrom` on the next engine re-copy (R-004): both new exports,
+   no contract or API change. P34 lets `loadDrawing` parse once — `JSON.parse` for its `lostOnOpen` compare, then
+   `sceneFrom(data)` instead of `parseScene(text)` (an optional embedder change, not required).
 5. Fixes and small improvements as they come (2.x).
 
 ## Blocked / awaiting decision

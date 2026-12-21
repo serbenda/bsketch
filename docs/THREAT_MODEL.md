@@ -3,7 +3,11 @@
 > What we protect, from whom, where the attacks come in and what stops them. `security-reviewer` checks each
 > change against it. A threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-12-19 (P33: no new entry point, dependency or network access; it tightens an existing control
+Last reviewed: 2026-12-21 (P34: no new entry point, dependency or network access; `sceneFrom(obj)` runs the exact
+same validation `parseScene` already runs, on an object the embedder has already parsed — the "Snowlog embedding —
+Scene object" entry point and its untrusted-input handling are unchanged, and the XSS row's "scenes an embedder
+passes without `parseScene`" note is unaffected because `sceneFrom` is a `parseScene`-grade validation path, not a
+bypass. P33: no new entry point, dependency or network access; it tightens an existing control
 — a locked element is now a true editor-wide invariant enforced at one mutation boundary (`enforceLock`), which
 only reduces what a locked element is exposed to and adds no untrusted-data path. P32: no new entry point,
 dependency or network access; the accessible elements list
