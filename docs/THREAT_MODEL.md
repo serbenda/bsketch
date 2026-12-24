@@ -3,7 +3,12 @@
 > What we protect, from whom, where the attacks come in and what stops them. `security-reviewer` checks each
 > change against it. A threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-12-21 (P34: no new entry point, dependency or network access; `sceneFrom(obj)` runs the exact
+Last reviewed: 2026-12-21 (P35: no new entry point, dependency or network access; PDF export (site code) reads the
+already-validated in-memory scene and writes a file as before, and now bounds its own memory — it renders one page
+at a time, frees each page's full-resolution bitmap before the next and caps pages (500, the slide cap) and total
+JPEG bytes (128 MiB), so the "Denial of service with huge files" row's "at most 500 slides" bound is reinforced,
+not changed, and an attacker-supplied drawing cannot drive the tab to OOM through the PDF path. P34: no new entry
+point, dependency or network access; `sceneFrom(obj)` runs the exact
 same validation `parseScene` already runs, on an object the embedder has already parsed — the "Snowlog embedding —
 Scene object" entry point and its untrusted-input handling are unchanged, and the XSS row's "scenes an embedder
 passes without `parseScene`" note is unaffected because `sceneFrom` is a `parseScene`-grade validation path, not a

@@ -5,10 +5,27 @@
 
 const enc = new TextEncoder();
 
+// An export error that carries a machine-readable `code` (and, where useful, the numbers behind it) so the caller
+// can show the right message without parsing text.
+function pdfError(code, info) {
+  const e = new Error(code);
+  e.code = code;
+  if (info) Object.assign(e, info);
+  return e;
+}
+
 // pages: [{ jpeg: Uint8Array, width, height }] (pixels) → the PDF's bytes. `longSide` is the page's longest side in
-// points (842 pt is A4's).
-export function makePdf(pages, { longSide = 842, title = '' } = {}) {
+// points (842 pt is A4's). `maxBytes` is a defensive ceiling on the images' total size: it defaults to Infinity, so
+// the output is byte-identical to before for every in-budget deck, and only a deck that passes it throws `too_big`
+// (before any buffer is built). The real budget lives in the export path (encodePdfPages); this is a second line
+// of defence so the pure writer can never be asked to concatenate an unbounded buffer.
+export function makePdf(pages, { longSide = 842, title = '', maxBytes = Infinity } = {}) {
   if (!pages.length) throw new Error('no_pages');
+  if (maxBytes !== Infinity) {
+    let imageBytes = 0;
+    for (const p of pages) imageBytes += p.jpeg.length;
+    if (imageBytes > maxBytes) throw pdfError('too_big', { bytes: imageBytes, max: maxBytes });
+  }
   const parts = [];
   const offsets = [];
   let size = 0;
@@ -56,4 +73,53 @@ export function makePdf(pages, { longSide = 842, title = '' } = {}) {
     at += b.length;
   }
   return out;
+}
+
+// The export's memory budget, as a named constant.
+// Bytes: the memory the accumulated (small) JPEG pages may use. This is the binding, site-computable guard: a
+// full-resolution page is freed as soon as its JPEG bytes are read, so peak memory is ≈ one page's pixels + this.
+// 128 MiB of JPEG holds a few hundred ordinary slides; makePdf briefly doubles it while concatenating, which a tab
+// handles comfortably, where an unbounded buffer froze or OOM'd it. (There is no page-count cap here: the engine's
+// slideFrames() already bounds the deck to MAX_SLIDES; see js/app.js.)
+export const MAX_PDF_BYTES = 128 * 1024 * 1024;
+
+// Encode a drawing's slides into PDF pages ONE AT A TIME, freeing each page's full-resolution bitmap before the
+// next is rendered, so peak memory is bounded (≈ one page's pixels + the accumulated JPEG byte arrays, never all
+// full-resolution bitmaps at once). Pure of the DOM: the caller injects the browser bits, which keeps this unit
+// testable and keeps pdf.js dependency-free.
+//   frames        the slides to render, in order (each is passed straight to renderPage; null = the whole drawing)
+//   renderPage(frame, i) → a JPEG Blob (or a Blob-like with arrayBuffer()); a falsy result is a render failure
+//   decode(blob)  → a bitmap-like { width, height, close?() } for the page's pixel size; close() frees it
+//   onProgress(done, total)   called before each page is rendered (done is 1-based)
+//   shouldCancel()            truthy → stop now (between pages), free everything and throw `cancelled`
+//   yieldTo()                 awaited between pages so the UI can repaint and the cancel act (e.g. an rAF)
+//   maxBytes                  the accumulated-JPEG budget; exceeding it throws `too_big`
+// Returns [{ jpeg: Uint8Array, width, height }] ready for makePdf. Throws an Error with a `.code`.
+export async function encodePdfPages(frames, {
+  renderPage, decode, onProgress, shouldCancel, yieldTo, maxBytes = MAX_PDF_BYTES,
+} = {}) {
+  const n = frames.length;
+  if (!n) throw new Error('no_pages');
+  const pages = [];
+  let bytes = 0;
+  for (let i = 0; i < n; i++) {
+    if (shouldCancel && shouldCancel()) throw pdfError('cancelled');
+    if (onProgress) onProgress(i + 1, n);
+    const blob = await renderPage(frames[i], i);
+    if (!blob) throw pdfError('render_failed');
+    const bmp = await decode(blob);
+    try {
+      const jpeg = new Uint8Array(await blob.arrayBuffer());
+      bytes += jpeg.length;
+      if (bytes > maxBytes) throw pdfError('too_big', { bytes, max: maxBytes });
+      pages.push({ jpeg, width: bmp.width, height: bmp.height });
+    } finally {
+      // Free this page's full-resolution bitmap before the next page is rendered — on success and on the
+      // over-budget throw alike — so only one page's pixels are ever alive.
+      bmp.close?.();
+    }
+    if (yieldTo) await yieldTo();
+  }
+  if (shouldCancel && shouldCancel()) throw pdfError('cancelled');
+  return pages;
 }

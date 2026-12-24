@@ -1252,6 +1252,91 @@ test('PDF from the menu: one page per frame, in reading order', { skip }, async 
   }
 });
 
+test('PDF export: the progress dialog can be cancelled, and nothing is downloaded', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    // Capture any download, and slow the per-page yield so there is time to click Cancel between pages.
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf(() => setTimeout(cb, 200));');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('document.getElementById("pdf-dialog").open');
+    await page.click('#pdf-cancel');
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'a cancelled export downloads nothing');
+    assert.match(await page.eval('document.getElementById("status").textContent'), /cancel/i);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('PDF export: Esc keeps the modal up until the in-flight render settles, then a new export works', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf(() => setTimeout(cb, 200));');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('document.getElementById("pdf-dialog").open');
+    await page.press('Escape');
+    // preventDefault on the dialog's cancel keeps the modal open while a render is still awaiting, so Esc can't
+    // close it out from under the run (which is why no second export can slip in and reset the cancellation).
+    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), true, 'Esc does not close the modal mid-render');
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'the cancelled run downloaded nothing');
+    assert.match(await page.eval('document.getElementById("status").textContent'), /cancel/i);
+    // The run cleared its in-flight guard, so a fresh export works and downloads (no stuck state, no double-close).
+    await page.eval('window.__blobs = [];');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('window.__blobs.length === 1', 20000);
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('PDF export: a throw during setup leaves no stuck in-flight guard, so a later export works', { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.click('#menu-button');
+    await page.click('#text-diagram');
+    await page.fill('#td-text', 'graph LR\nA[One] --> B[Two]\nsubgraph S1 [First]\nA\nend\nsubgraph S2 [Second]\nB\nend');
+    await page.click('#td-insert');
+    await page.waitFor('!document.getElementById("td-dialog").open && document.getElementById("td-text").value === ""');
+    await page.eval('window.__blobs = []; URL.createObjectURL = (b) => { window.__blobs.push(b); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; };');
+    // Make showModal throw synchronously during setup; the re-entry guard must still clear so a later export works.
+    await page.eval('window.__realShowModal = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { if (this.id === "pdf-dialog") throw new Error("boom"); return window.__realShowModal.apply(this, arguments); };');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('/could not make the PDF/.test(document.getElementById("status").textContent)', 20000);
+    assert.equal(await page.eval('window.__blobs.length'), 0, 'the failed setup downloaded nothing');
+    assert.equal(await page.eval('document.getElementById("pdf-dialog").open'), false, 'no dialog was left open');
+    // Restore showModal: a fresh export must succeed (the guard was not left stuck).
+    await page.eval('HTMLDialogElement.prototype.showModal = window.__realShowModal;');
+    await page.click('#menu-button');
+    await page.click('#pdf');
+    await page.waitFor('window.__blobs.length === 1', 20000);
+    await page.waitFor('!document.getElementById("pdf-dialog").open', 20000);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('elbow arrows go around the shapes in the way, and follow when they move', { skip }, async () => {
   const page = await browser.newPage();
   try {

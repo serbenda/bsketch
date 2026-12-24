@@ -2,7 +2,7 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makePdf } from '../js/pdf.js';
+import { makePdf, encodePdfPages, MAX_PDF_BYTES } from '../js/pdf.js';
 import * as E from '../js/scene.js';
 
 const latin1 = (bytes) => Array.from(bytes, (b) => String.fromCharCode(b)).join('');
@@ -33,4 +33,55 @@ test('slides: top-level frames in reading order, or the whole drawing', () => {
   assert.deepEqual(E.slideFrames(els).map((f) => f.id), ['a', 'b', 'c'], 'rows first, then left to right; nested frames are part of their slide');
   assert.deepEqual(E.slideFrames([{ ...E.createElement('rectangle', 0, 0), w: 5, h: 5 }]), [null]);
   assert.deepEqual(E.slideElements(els, els[2]).map((e) => e.id), ['a', 'inner']);
+});
+
+// A Blob-like the pure writer path can read: only arrayBuffer() is used.
+const fakeBlob = (bytes) => ({ arrayBuffer: async () => new Uint8Array(bytes).buffer });
+
+test('pdf: makePdf stays byte-identical within a byte budget and rejects past it', () => {
+  const page = () => ({ jpeg: new Uint8Array(100).fill(7), width: 10, height: 10 });
+  const unlimited = makePdf([page()], { title: 'x' });
+  const inBudget = makePdf([page()], { title: 'x', maxBytes: 1000 });
+  assert.deepEqual(inBudget, unlimited, 'an in-budget deck produces the exact same bytes as the unlimited writer');
+  const err = (() => { try { makePdf([page(), page()], { maxBytes: 150 }); } catch (e) { return e; } })();
+  assert.equal(err.code, 'too_big');
+  assert.equal(err.bytes, 200);
+  assert.equal(err.max, 150);
+  assert.equal(MAX_PDF_BYTES, 128 * 1024 * 1024, 'the byte budget is exported as a named constant');
+});
+
+test('pdf: encodePdfPages renders one page at a time and frees each page before the next', async () => {
+  let alive = 0;
+  let maxAlive = 0;
+  const order = [];
+  const frames = ['a', 'b', 'c'];
+  const pages = await encodePdfPages(frames, {
+    renderPage: async (f) => { order.push(`render ${f}`); return fakeBlob([f.charCodeAt(0)]); },
+    decode: async () => { alive += 1; maxAlive = Math.max(maxAlive, alive); return { width: 11, height: 22, close() { alive -= 1; } }; },
+    yieldTo: async () => {},
+  });
+  assert.equal(maxAlive, 1, 'never more than one full-resolution bitmap alive at once');
+  assert.equal(alive, 0, 'every page is freed, the last one too');
+  assert.deepEqual(order, ['render a', 'render b', 'render c']);
+  assert.deepEqual(pages.map((p) => [p.width, p.height, p.jpeg.length]), [[11, 22, 1], [11, 22, 1], [11, 22, 1]]);
+});
+
+test('pdf: encodePdfPages enforces the accumulated-JPEG byte budget and rejects an empty deck', async () => {
+  const ok = { renderPage: async () => fakeBlob([1, 2, 3, 4, 5]), decode: async () => ({ width: 1, height: 1, close() {} }), yieldTo: async () => {} };
+  await assert.rejects(encodePdfPages([0, 1], { ...ok, maxBytes: 7 }), (e) => e.code === 'too_big');
+  await assert.rejects(encodePdfPages([], ok), /no_pages/);
+});
+
+test('pdf: encodePdfPages cancels between pages and frees the bitmap', async () => {
+  let alive = 0;
+  let decoded = 0;
+  let checks = 0;
+  await assert.rejects(encodePdfPages([0, 1, 2], {
+    renderPage: async () => fakeBlob([1]),
+    decode: async () => { alive += 1; decoded += 1; return { width: 1, height: 1, close() { alive -= 1; } }; },
+    shouldCancel: () => { checks += 1; return checks > 1; }, // cancel once the first page is done
+    yieldTo: async () => {},
+  }), (e) => e.code === 'cancelled');
+  assert.equal(decoded, 1, 'stopped after the first page, before rendering the rest');
+  assert.equal(alive, 0, 'no bitmap is left alive after a cancel');
 });

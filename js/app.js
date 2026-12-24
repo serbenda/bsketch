@@ -5,7 +5,7 @@
 
 import { createEditor } from './editor.js';
 import { emptyScene, parseScene, serializeScene, toExcalidraw, slideFrames, slideElements, bounds, MAX_FILE_BYTES } from './scene.js';
-import { makePdf } from './pdf.js';
+import { makePdf, encodePdfPages, MAX_PDF_BYTES } from './pdf.js';
 import { toSvgString, toPngBlob, toImageBlob } from './render.js';
 import { loadPrefs, savePrefs, BACKGROUNDS } from './prefs.js';
 import { pickLang, translator, fill } from './i18n.js';
@@ -441,26 +441,69 @@ $('excalidraw').addEventListener('click', () => {
   notify(t('Downloaded. You can open it in Excalidraw, or again here with "Open…".'));
 });
 
-// PDF: one page per frame (as in presentation mode), or the whole drawing on one page.
+// PDF: one page per frame (as in presentation mode), or the whole drawing on one page. Pages are rendered and
+// encoded one at a time (encodePdfPages), each page's full-resolution bitmap freed before the next, so a large
+// deck can't freeze or exhaust the tab; a modal dialog shows "page N of M" and lets the user cancel.
+const pdfDialog = $('pdf-dialog');
+const pdfProgress = $('pdf-progress');
+const pdfBar = $('pdf-bar');
+// Per-run cancellation, not a shared boolean: each export gets its own token, so a later export can never undo an
+// earlier run's cancellation and a run only ever closes its own dialog. `pdfRun` also guards against re-entry.
+let pdfRun = null; // the active run's token, or null when idle
+$('pdf-cancel').addEventListener('click', () => { if (pdfRun) pdfRun.cancelled = true; });
+// Esc on the modal: keep it open (preventDefault) and cancel this run, so the dialog never closes out from under a
+// render still in flight — the run itself closes it once the in-flight page settles, and no second export can start
+// meanwhile (the modal stays up and pdfRun stays set).
+pdfDialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (pdfRun) pdfRun.cancelled = true; });
+pdfDialog.addEventListener('close', () => restoreOpener(pdfDialog));
+// Yield between pages so the dialog repaints and the Cancel/Esc is handled before the next page is rendered.
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+// A drawing with more than MAX_SLIDES (500) top-level frames exports its first 500 — the engine's existing,
+// app-wide slide cap (slideFrames; presentation mode caps the same way), not something PDF export errors on. The
+// binding, site-computable guard here is memory: MAX_PDF_BYTES (the accumulated-JPEG budget). A proper "refuse /
+// notify when the drawing has more slides than fit" would need the engine to expose a truncated flag from
+// slideFrames — a deferred engine follow-up.
 $('pdf').addEventListener('click', async () => {
+  if (pdfRun) return; // an export is already in flight: don't start a second one (re-entry guard)
   const scene = editor.getScene();
   if (!scene.elements.length) return notify(t('The drawing is empty.'));
+  const run = { cancelled: false };
+  pdfRun = run;
+  let pages = null;
+  let opened = false; // whether showModal actually opened the dialog, so finally only closes one it opened
   try {
-    const pages = [];
-    for (const frame of slideFrames(scene.elements)) {
-      const blob = await toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
+    const frames = slideFrames(scene.elements); // the pages to render (already capped at MAX_SLIDES by the engine)
+    pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: 1, m: frames.length });
+    pdfBar.max = frames.length;
+    pdfBar.value = 0;
+    rememberOpener(pdfDialog);
+    pdfDialog.showModal();
+    opened = true;
+    pages = await encodePdfPages(frames, {
+      renderPage: (frame) => toImageBlob(document, { ...scene, elements: slideElements(scene.elements, frame) }, {
         type: 'image/jpeg', quality: 0.9, scale: 2, hideFrames: true, background: true,
         ...(frame ? { box: bounds(frame), padding: 0 } : {}),
-      });
-      if (!blob) throw new Error('jpeg');
-      const bmp = await createImageBitmap(blob);
-      pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: bmp.width, height: bmp.height });
-      bmp.close?.();
-    }
-    download(makePdf(pages, { title: fileName() }), `${fileName()}.pdf`, 'application/pdf');
+      }),
+      decode: (blob) => createImageBitmap(blob),
+      onProgress: (done, total) => {
+        pdfProgress.textContent = fill(t('Page {n} of {m}…'), { n: done, m: total });
+        pdfBar.value = done;
+      },
+      shouldCancel: () => run.cancelled,
+      yieldTo: nextFrame,
+    });
+    download(makePdf(pages, { title: fileName(), maxBytes: MAX_PDF_BYTES }), `${fileName()}.pdf`, 'application/pdf');
     notify(fill(t('PDF made: {n} pages.'), { n: pages.length }));
-  } catch {
-    notify(t('This browser could not make the PDF.'));
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'cancelled') notify(t('PDF export cancelled.'));
+    else if (code === 'too_big') notify(t('This drawing is too large to export as a PDF. Export fewer frames or split the drawing.'));
+    else notify(t('This browser could not make the PDF.'));
+  } finally {
+    pages = null; // free the accumulated JPEG pages at once, whatever happened
+    if (pdfRun === run) pdfRun = null; // only this run clears the guard, even if setup threw — so a later export works
+    if (opened && pdfDialog.open) pdfDialog.close();
   }
 });
 
